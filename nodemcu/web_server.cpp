@@ -108,6 +108,26 @@ static void loadTokenFromStorage() {
   }
 }
 
+// Login rate limiting — non-blocking exponential backoff
+static uint8_t loginFailCount = 0;
+static unsigned long loginLockedUntil = 0;
+
+// Core web files that must not be overwritten or deleted via the file manager API
+static const char* CORE_FILES[] = {
+  "/www/auth.js", "/www/script.js", "/www/style.css", "/www/favicon.png",
+  "/www/index.html", "/www/setup.html", "/www/manage-actions.html",
+  "/www/manage-scripts.html", "/www/manage-os.html",
+  "/www/manage-files.html", "/www/trackpad-fullscreen.html"
+};
+static const int CORE_FILE_COUNT = 11;
+
+static bool isCoreFile(const String& path) {
+  for (int i = 0; i < CORE_FILE_COUNT; i++) {
+    if (path == CORE_FILES[i]) return true;
+  }
+  return false;
+}
+
 static String getAuthorizationHeader() {
 #if ENABLE_HTTPS
   if (httpsEnabled && secureServer.client()) return secureServer.header("Authorization");
@@ -208,14 +228,23 @@ bool checkAuthentication() {
 }
 
 void handleLogin() {
+  if (millis() < loginLockedUntil) {
+    SERVER_SEND(429, "application/json", "{\"status\":\"error\",\"message\":\"Too many failed attempts, try again later\"}");
+    return;
+  }
   if (SERVER_HAS_ARG("username") && SERVER_HAS_ARG("password")) {
     if (SERVER_ARG("username") == WEB_AUTH_USER && SERVER_ARG("password") == WEB_AUTH_PASS) {
+      loginFailCount = 0;
+      loginLockedUntil = 0;
       sessionToken = generateToken();
       tokenActive = true;
       saveTokenToStorage();
       SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
       SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"token\":\"" + sessionToken + "\"}");
     } else {
+      loginFailCount++;
+      unsigned long lockMs = min(30000UL, 1000UL << min((uint8_t)5, loginFailCount));
+      loginLockedUntil = millis() + lockMs;
       SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid credentials\"}");
     }
   } else {
@@ -230,6 +259,29 @@ void handleLogout() {
   saveTokenToStorage();
   SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Logged out\"}");
+}
+
+void handleRenewSession() {
+  String authHeader = getAuthorizationHeader();
+  if (!authHeader.startsWith("Bearer ")) {
+    SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Bearer token required\"}");
+    return;
+  }
+  if (!validateSessionToken(authHeader.substring(7))) {
+    SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid token\"}");
+    return;
+  }
+  SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\"}");
+}
+
+void handleListSessions() {
+  if (!checkAuthentication()) return;
+  if (tokenActive) {
+    SERVER_SEND(200, "application/json", "{\"count\":1,\"sessions\":[{\"active\":true}]}");
+  } else {
+    SERVER_SEND(200, "application/json", "{\"count\":0,\"sessions\":[]}");
+  }
 }
 
 // HTML pages require a valid session cookie to prevent device-purpose fingerprinting.
@@ -272,6 +324,8 @@ void setupWebServer() {
   // Register API routes on HTTP server
   server.on("/api/login", HTTP_POST, handleLogin);
   server.on("/api/logout", HTTP_POST, handleLogout);
+  server.on("/api/renew-session", HTTP_POST, handleRenewSession);
+  server.on("/api/sessions", HTTP_GET, handleListSessions);
   server.on("/api/command", HTTP_POST, handleCommand);
   server.on("/api/script", HTTP_POST, handleScript);
   server.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -322,6 +376,8 @@ void setupWebServer() {
   // Register API routes on HTTPS server
   secureServer.on("/api/login", HTTP_POST, handleLogin);
   secureServer.on("/api/logout", HTTP_POST, handleLogout);
+  secureServer.on("/api/renew-session", HTTP_POST, handleRenewSession);
+  secureServer.on("/api/sessions", HTTP_GET, handleListSessions);
   secureServer.on("/api/command", HTTP_POST, handleCommand);
   secureServer.on("/api/script", HTTP_POST, handleScript);
   secureServer.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -1111,6 +1167,12 @@ void handleFileUpload() {
 
     // Sanitize filename
     fullPath = sanitizeFilename(fullPath);
+
+    if (isCoreFile(fullPath)) {
+      Serial.println("Upload blocked: core file " + fullPath);
+      return;
+    }
+
     Serial.println("Upload start: " + fullPath);
 
     // Check available space (rough estimate)
@@ -1168,6 +1230,11 @@ void handleFileDelete() {
 
   String filename = SERVER_ARG("name");
   if (!filename.startsWith("/")) filename = "/" + filename;
+
+  if (isCoreFile(filename)) {
+    SERVER_SEND(403, "application/json", "{\"status\":\"error\",\"message\":\"Cannot delete core system file\"}");
+    return;
+  }
 
   File file = LittleFS.open(filename, "r");
   bool isDir = false;

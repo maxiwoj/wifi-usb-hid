@@ -10,6 +10,8 @@ bool checkAuthentication();
 // Auth Handlers
 void handleLogin();
 void handleLogout();
+void handleRenewSession();
+void handleListSessions();
 
 // API Handlers
 void handleCommand();

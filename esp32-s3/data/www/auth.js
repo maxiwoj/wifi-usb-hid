@@ -168,6 +168,16 @@
       if (response.status === 401) {
         clearToken();
         showLoginOverlay();
+      } else if (response.ok && !document.body.firstElementChild) {
+        // Token is valid but we're on the login-gate page (empty body) —
+        // browser probably restarted and lost the session cookie.
+        // Re-establish the cookie then reload to get the real page.
+        return fetch('/api/renew-session', {
+          method: 'POST',
+          headers: {'Authorization': 'Bearer ' + token}
+        }).then(function () {
+          window.location.reload();
+        });
       }
     }).catch(function () {
       // Network error — don't block the page; individual apiFetch calls will re-auth

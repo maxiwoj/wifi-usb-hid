@@ -153,6 +153,12 @@
 
       <div id="statusMessage" class="status-message"></div>
     </div>
+
+    <div class="card">
+      <h2>Sessions</h2>
+      <p id="sessionStatus" style="color:#6b7280;margin-bottom:16px;">Loading...</p>
+      <button class="btn btn-primary" onclick="signOutAll()" style="background:linear-gradient(135deg,#f87171,#dc2626);">Sign out all devices</button>
+    </div>
   </div>
 
   <script>
@@ -311,8 +317,28 @@
       }, 5000);
     }
 
+    function loadSessions() {
+      apiFetch('/api/sessions')
+        .then(r => r.json())
+        .then(data => {
+          document.getElementById('sessionStatus').textContent =
+            data.count === 1 ? '1 active session' : 'No active sessions';
+        })
+        .catch(() => {
+          document.getElementById('sessionStatus').textContent = 'Unable to load session info';
+        });
+    }
+
+    function signOutAll() {
+      if (!confirm('Sign out all devices?')) return;
+      apiFetch('/api/logout', { method: 'POST' })
+        .then(() => { window.authLogout(); })
+        .catch(() => { window.authLogout(); });
+    }
+
     // Load current network on page load
     loadWiFiInfo();
+    loadSessions();
   </script>
 </body>
 </html>
