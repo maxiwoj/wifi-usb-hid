@@ -3,6 +3,7 @@
 #include <WebServer.h>
 #include <FS.h>
 #include <esp_random.h>
+#include <Preferences.h>
 #include "wifi_manager.h"
 #include "display_manager.h"
 #include "hid_handler.h"
@@ -72,7 +73,7 @@ bool httpsEnabled = false;
 #define SERVER_SEND_HEADER(name, value) server.sendHeader(name, value)
 #endif
 
-// Session token for Bearer-based auth (stored in RAM, cleared on reboot)
+// Session token for Bearer-based auth (persisted to Preferences, survives reboot)
 static String sessionToken = "";
 static bool tokenActive = false;
 
@@ -84,6 +85,25 @@ static String generateToken() {
     token += String(b, HEX);
   }
   return token;
+}
+
+static void saveTokenToStorage() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putBool("tok_active", tokenActive);
+  prefs.putString("tok_value", tokenActive ? sessionToken : "");
+  prefs.end();
+}
+
+static void loadTokenFromStorage() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  tokenActive = prefs.getBool("tok_active", false);
+  if (tokenActive) {
+    sessionToken = prefs.getString("tok_value", "");
+    if (sessionToken.length() == 0) tokenActive = false;
+  }
+  prefs.end();
 }
 
 static String getAuthorizationHeader() {
@@ -187,6 +207,7 @@ void handleLogin() {
     if (SERVER_ARG("username") == WEB_AUTH_USER && SERVER_ARG("password") == WEB_AUTH_PASS) {
       sessionToken = generateToken();
       tokenActive = true;
+      saveTokenToStorage();
       // Set HttpOnly session cookie so the browser sends it on every page navigation,
       // allowing the server to gate HTML pages without exposing their contents.
       SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
@@ -203,6 +224,7 @@ void handleLogout() {
   if (!checkAuthentication()) return;
   tokenActive = false;
   sessionToken = "";
+  saveTokenToStorage();
   SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Logged out\"}");
 }
@@ -232,6 +254,9 @@ void handleNotFound() {
 }
 
 void setupWebServer() {
+  // Restore persisted session token so logins survive device reboots
+  loadTokenFromStorage();
+
   // Collect headers needed for token auth and session cookie validation
   const char* collectHeaders[] = {"Authorization", "Cookie"};
   server.collectHeaders(collectHeaders, 2);

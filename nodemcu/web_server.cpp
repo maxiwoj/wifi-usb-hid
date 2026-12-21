@@ -70,7 +70,7 @@ bool httpsEnabled = false;
 #define SERVER_SEND_HEADER(name, value) server.sendHeader(name, value)
 #endif
 
-// Session token for Bearer-based auth (stored in RAM, cleared on reboot)
+// Session token for Bearer-based auth (persisted to LittleFS, survives reboot)
 static String sessionToken = "";
 static bool tokenActive = false;
 
@@ -81,6 +81,31 @@ static String generateToken() {
     token += String((uint8_t)random(16), HEX);
   }
   return token;
+}
+
+static const char* SESSION_FILE = "/session.dat";
+
+static void saveTokenToStorage() {
+  if (!littlefsAvailable) return;
+  File f = LittleFS.open(SESSION_FILE, "w");
+  if (!f) return;
+  f.print(tokenActive ? "1|" : "0|");
+  f.print(sessionToken);
+  f.close();
+}
+
+static void loadTokenFromStorage() {
+  if (!littlefsAvailable) return;
+  if (!LittleFS.exists(SESSION_FILE)) return;
+  File f = LittleFS.open(SESSION_FILE, "r");
+  if (!f) return;
+  String line = f.readStringUntil('\n');
+  f.close();
+  if (line.length() >= 2 && line[1] == '|') {
+    tokenActive = (line[0] == '1');
+    sessionToken = line.substring(2);
+    if (sessionToken.length() == 0) tokenActive = false;
+  }
 }
 
 static String getAuthorizationHeader() {
@@ -125,6 +150,9 @@ bool handleStaticFile(String path) {
 
   // Default to index.html for root
   if (path == "/") path = "/index.html";
+
+  // Don't serve internal server files via HTTP
+  if (path == "/session.dat") return false;
 
   String contentType = getContentType(path);
   
@@ -184,6 +212,7 @@ void handleLogin() {
     if (SERVER_ARG("username") == WEB_AUTH_USER && SERVER_ARG("password") == WEB_AUTH_PASS) {
       sessionToken = generateToken();
       tokenActive = true;
+      saveTokenToStorage();
       SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
       SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"token\":\"" + sessionToken + "\"}");
     } else {
@@ -198,6 +227,7 @@ void handleLogout() {
   if (!checkAuthentication()) return;
   tokenActive = false;
   sessionToken = "";
+  saveTokenToStorage();
   SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Logged out\"}");
 }
@@ -232,6 +262,9 @@ void handleNotFound() {
 }
 
 void setupWebServer() {
+  // Restore persisted session token so logins survive device reboots
+  loadTokenFromStorage();
+
   // Collect headers needed for token auth and session cookie validation
   const char* collectHeaders[] = {"Authorization", "Cookie"};
   server.collectHeaders(collectHeaders, 2);

@@ -154,10 +154,23 @@
       });
   };
 
-  // On every page load: if no token is stored, show the login overlay immediately.
+  // On every page load: show login if no token stored, or verify the token is still
+  // accepted by the server (the device may have rebooted and lost its session).
   document.addEventListener('DOMContentLoaded', function () {
-    if (!getToken()) {
+    var token = getToken();
+    if (!token) {
       showLoginOverlay();
+      return;
     }
+    fetch('/api/status', {
+      headers: {'Authorization': 'Bearer ' + token}
+    }).then(function (response) {
+      if (response.status === 401) {
+        clearToken();
+        showLoginOverlay();
+      }
+    }).catch(function () {
+      // Network error — don't block the page; individual apiFetch calls will re-auth
+    });
   });
 })();
