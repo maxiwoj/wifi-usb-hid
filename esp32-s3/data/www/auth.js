@@ -96,7 +96,7 @@
         '<div id="authError" style="display:none;background:#fee2e2;border:1px solid #fca5a5;color:#dc2626;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px;"></div>' +
         '<div style="margin-bottom:14px;">' +
           '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:5px;">Username</label>' +
-          '<input id="authUser" type="text" autocomplete="username" value="admin"' +
+          '<input id="authUser" type="text" autocomplete="username"' +
             ' style="width:100%;padding:10px 14px;border:2px solid #e5e7eb;border-radius:8px;font-size:16px;box-sizing:border-box;outline:none;">' +
         '</div>' +
         '<div style="margin-bottom:24px;">' +
@@ -116,8 +116,7 @@
       if (e.key === 'Enter') window._doAuthLogin();
     });
 
-    // Auto-focus password (username is pre-filled with "admin")
-    setTimeout(function () { overlay.querySelector('#authPass').focus(); }, 50);
+    setTimeout(function () { overlay.querySelector('#authUser').focus(); }, 50);
   }
 
   function hideLoginOverlay() {

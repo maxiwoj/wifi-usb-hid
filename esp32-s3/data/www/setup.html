@@ -156,8 +156,8 @@
 
     <div class="card">
       <h2>Sessions</h2>
-      <p id="sessionStatus" style="color:#6b7280;margin-bottom:16px;">Loading...</p>
-      <button class="btn btn-primary" onclick="signOutAll()" style="background:linear-gradient(135deg,#f87171,#dc2626);">Sign out all devices</button>
+      <div id="sessionList" style="margin-bottom:16px;"></div>
+      <button class="btn btn-primary" onclick="signOutAllDevices()" style="background:linear-gradient(135deg,#f87171,#dc2626);">Sign out all devices</button>
     </div>
   </div>
 
@@ -321,17 +321,35 @@
       apiFetch('/api/sessions')
         .then(r => r.json())
         .then(data => {
-          document.getElementById('sessionStatus').textContent =
-            data.count === 1 ? '1 active session' : 'No active sessions';
+          const list = document.getElementById('sessionList');
+          if (!data.sessions || data.sessions.length === 0) {
+            list.innerHTML = '<p style="color:#6b7280;font-style:italic;">No active sessions.</p>';
+            return;
+          }
+          list.innerHTML = data.sessions.map(s =>
+            '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e5e7eb;">' +
+              '<div>' +
+                '<span style="font-weight:600;">' + s.name + '</span>' +
+                (s.current ? ' <span style="font-size:12px;background:#dbeafe;color:#1d4ed8;border-radius:4px;padding:2px 6px;">current</span>' : '') +
+              '</div>' +
+              (!s.current ? '<button onclick="revokeSession(\'' + s.id + '\')" style="background:none;border:1px solid #fca5a5;color:#dc2626;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px;">Revoke</button>' : '') +
+            '</div>'
+          ).join('');
         })
         .catch(() => {
-          document.getElementById('sessionStatus').textContent = 'Unable to load session info';
+          document.getElementById('sessionList').innerHTML = '<p style="color:#6b7280;">Unable to load sessions.</p>';
         });
     }
 
-    function signOutAll() {
+    function revokeSession(id) {
+      apiFetch('/api/sessions/revoke', { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'id=' + id })
+        .then(() => loadSessions())
+        .catch(() => alert('Failed to revoke session'));
+    }
+
+    function signOutAllDevices() {
       if (!confirm('Sign out all devices?')) return;
-      apiFetch('/api/logout', { method: 'POST' })
+      apiFetch('/api/sessions/revoke-all', { method: 'POST' })
         .then(() => { window.authLogout(); })
         .catch(() => { window.authLogout(); });
     }

@@ -12,6 +12,8 @@ void handleLogin();
 void handleLogout();
 void handleRenewSession();
 void handleListSessions();
+void handleRevokeSession();
+void handleRevokeAllSessions();
 
 // API Handlers
 void handleCommand();

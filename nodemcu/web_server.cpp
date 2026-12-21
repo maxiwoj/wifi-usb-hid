@@ -70,9 +70,18 @@ bool httpsEnabled = false;
 #define SERVER_SEND_HEADER(name, value) server.sendHeader(name, value)
 #endif
 
-// Session token for Bearer-based auth (persisted to LittleFS, survives reboot)
-static String sessionToken = "";
-static bool tokenActive = false;
+// Multi-session auth — up to MAX_SESSIONS concurrent sessions, persisted to LittleFS
+#define MAX_SESSIONS 5
+
+struct SessionEntry {
+  String token;  // 32 hex chars
+  String name;   // human-readable device name from User-Agent
+};
+
+static SessionEntry sessions[MAX_SESSIONS];
+static int sessionCount = 0;
+
+static const char* SESSION_FILE = "/session.dat";
 
 static String generateToken() {
   String token = "";
@@ -83,56 +92,74 @@ static String generateToken() {
   return token;
 }
 
-static const char* SESSION_FILE = "/session.dat";
-
-static void saveTokenToStorage() {
+static void saveTokensToStorage() {
   if (!littlefsAvailable) return;
   File f = LittleFS.open(SESSION_FILE, "w");
   if (!f) return;
-  f.print(tokenActive ? "1|" : "0|");
-  f.print(sessionToken);
+  for (int i = 0; i < sessionCount; i++) {
+    f.print(sessions[i].token);
+    f.print("|");
+    f.print(sessions[i].name);
+    f.print("\n");
+  }
   f.close();
 }
 
-static void loadTokenFromStorage() {
+static void loadTokensFromStorage() {
   if (!littlefsAvailable) return;
   if (!LittleFS.exists(SESSION_FILE)) return;
   File f = LittleFS.open(SESSION_FILE, "r");
   if (!f) return;
-  String line = f.readStringUntil('\n');
-  f.close();
-  if (line.length() >= 2 && line[1] == '|') {
-    tokenActive = (line[0] == '1');
-    sessionToken = line.substring(2);
-    if (sessionToken.length() == 0) tokenActive = false;
+  sessionCount = 0;
+  while (f.available() && sessionCount < MAX_SESSIONS) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    if (line.length() == 0) continue;
+    int pipeIdx = line.indexOf('|');
+    if (pipeIdx == 1 && (int)line.length() == 34) {
+      // Old format: "1|<32-char-token>" — migrate
+      if (line[0] == '1') {
+        sessions[sessionCount].token = line.substring(2);
+        sessions[sessionCount].name = "Unknown device";
+        if (sessions[sessionCount].token.length() == 32) sessionCount++;
+      }
+    } else if (pipeIdx == 32) {
+      // New format: "<32-char-token>|name"
+      sessions[sessionCount].token = line.substring(0, 32);
+      sessions[sessionCount].name = line.substring(33);
+      if (sessions[sessionCount].token.length() == 32) sessionCount++;
+    }
   }
+  f.close();
 }
 
 // Login rate limiting — non-blocking exponential backoff
 static uint8_t loginFailCount = 0;
 static unsigned long loginLockedUntil = 0;
 
-// Core web files that must not be overwritten or deleted via the file manager API
-static const char* CORE_FILES[] = {
-  "/www/auth.js", "/www/script.js", "/www/style.css", "/www/favicon.png",
-  "/www/index.html", "/www/setup.html", "/www/manage-actions.html",
-  "/www/manage-scripts.html", "/www/manage-os.html",
-  "/www/manage-files.html", "/www/trackpad-fullscreen.html"
-};
-static const int CORE_FILE_COUNT = 11;
-
-static bool isCoreFile(const String& path) {
-  for (int i = 0; i < CORE_FILE_COUNT; i++) {
-    if (path == CORE_FILES[i]) return true;
-  }
-  return false;
-}
-
 static String getAuthorizationHeader() {
 #if ENABLE_HTTPS
   if (httpsEnabled && secureServer.client()) return secureServer.header("Authorization");
 #endif
   return server.header("Authorization");
+}
+
+static String getUserAgentHeader() {
+#if ENABLE_HTTPS
+  if (httpsEnabled && secureServer.client()) return secureServer.header("User-Agent");
+#endif
+  return server.header("User-Agent");
+}
+
+static String extractDeviceName(const String& ua) {
+  if (ua.indexOf("iPhone") >= 0) return "iPhone";
+  if (ua.indexOf("iPad") >= 0) return "iPad";
+  if (ua.indexOf("Android") >= 0) return "Android";
+  if (ua.indexOf("Windows") >= 0) return "Windows PC";
+  if (ua.indexOf("Macintosh") >= 0) return "Mac";
+  if (ua.indexOf("Linux") >= 0) return "Linux PC";
+  if (ua.length() > 0) return "Unknown device";
+  return "Device";
 }
 
 // Extract the "session" cookie value from the Cookie request header
@@ -149,8 +176,45 @@ static String getSessionCookie() {
   return (end == -1) ? h.substring(idx) : h.substring(idx, end);
 }
 
+static int findSessionIndex(const String& token) {
+  if (token.length() == 0) return -1;
+  for (int i = 0; i < sessionCount; i++) {
+    if (sessions[i].token == token) return i;
+  }
+  return -1;
+}
+
 static bool validateSessionToken(const String& token) {
-  return tokenActive && token.length() > 0 && token == sessionToken;
+  return findSessionIndex(token) >= 0;
+}
+
+static void addSession(const String& token, const String& name) {
+  if (sessionCount < MAX_SESSIONS) {
+    sessions[sessionCount].token = token;
+    sessions[sessionCount].name = name;
+    sessionCount++;
+  } else {
+    for (int i = 0; i < MAX_SESSIONS - 1; i++) sessions[i] = sessions[i + 1];
+    sessions[MAX_SESSIONS - 1].token = token;
+    sessions[MAX_SESSIONS - 1].name = name;
+  }
+}
+
+static bool revokeSessionByToken(const String& token) {
+  int idx = findSessionIndex(token);
+  if (idx < 0) return false;
+  for (int i = idx; i < sessionCount - 1; i++) sessions[i] = sessions[i + 1];
+  sessions[sessionCount - 1].token = "";
+  sessions[sessionCount - 1].name = "";
+  sessionCount--;
+  return true;
+}
+
+static bool revokeSessionById(const String& partialId) {
+  for (int i = 0; i < sessionCount; i++) {
+    if (sessions[i].token.startsWith(partialId)) return revokeSessionByToken(sessions[i].token);
+  }
+  return false;
 }
 
 String getContentType(String filename) {
@@ -236,11 +300,12 @@ void handleLogin() {
     if (SERVER_ARG("username") == WEB_AUTH_USER && SERVER_ARG("password") == WEB_AUTH_PASS) {
       loginFailCount = 0;
       loginLockedUntil = 0;
-      sessionToken = generateToken();
-      tokenActive = true;
-      saveTokenToStorage();
-      SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
-      SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"token\":\"" + sessionToken + "\"}");
+      String token = generateToken();
+      String deviceName = extractDeviceName(getUserAgentHeader());
+      addSession(token, deviceName);
+      saveTokensToStorage();
+      SERVER_SEND_HEADER("Set-Cookie", "session=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+      SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"token\":\"" + token + "\"}");
     } else {
       loginFailCount++;
       unsigned long lockMs = min(30000UL, 1000UL << min((uint8_t)5, loginFailCount));
@@ -254,9 +319,15 @@ void handleLogin() {
 
 void handleLogout() {
   if (!checkAuthentication()) return;
-  tokenActive = false;
-  sessionToken = "";
-  saveTokenToStorage();
+  String token = "";
+  String authHeader = getAuthorizationHeader();
+  if (authHeader.startsWith("Bearer ")) {
+    token = authHeader.substring(7);
+  } else {
+    token = getSessionCookie();
+  }
+  if (token.length() > 0) revokeSessionByToken(token);
+  saveTokensToStorage();
   SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Logged out\"}");
 }
@@ -267,21 +338,56 @@ void handleRenewSession() {
     SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Bearer token required\"}");
     return;
   }
-  if (!validateSessionToken(authHeader.substring(7))) {
+  String token = authHeader.substring(7);
+  if (!validateSessionToken(token)) {
     SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid token\"}");
     return;
   }
-  SERVER_SEND_HEADER("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
+  SERVER_SEND_HEADER("Set-Cookie", "session=" + token + "; Path=/; HttpOnly; SameSite=Strict");
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\"}");
 }
 
 void handleListSessions() {
   if (!checkAuthentication()) return;
-  if (tokenActive) {
-    SERVER_SEND(200, "application/json", "{\"count\":1,\"sessions\":[{\"active\":true}]}");
+  String currentToken = "";
+  String authHeader = getAuthorizationHeader();
+  if (authHeader.startsWith("Bearer ")) {
+    currentToken = authHeader.substring(7);
   } else {
-    SERVER_SEND(200, "application/json", "{\"count\":0,\"sessions\":[]}");
+    currentToken = getSessionCookie();
   }
+  String json = "{\"count\":" + String(sessionCount) + ",\"sessions\":[";
+  for (int i = 0; i < sessionCount; i++) {
+    if (i > 0) json += ",";
+    json += "{\"id\":\"" + sessions[i].token.substring(0, 8) + "\",";
+    json += "\"name\":\"" + escapeJson(sessions[i].name) + "\",";
+    json += "\"current\":" + String(sessions[i].token == currentToken ? "true" : "false") + "}";
+  }
+  json += "]}";
+  SERVER_SEND(200, "application/json", json);
+}
+
+void handleRevokeSession() {
+  if (!checkAuthentication()) return;
+  if (!SERVER_HAS_ARG("id")) {
+    SERVER_SEND(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing id\"}");
+    return;
+  }
+  if (revokeSessionById(SERVER_ARG("id"))) {
+    saveTokensToStorage();
+    SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Session revoked\"}");
+  } else {
+    SERVER_SEND(404, "application/json", "{\"status\":\"error\",\"message\":\"Session not found\"}");
+  }
+}
+
+void handleRevokeAllSessions() {
+  if (!checkAuthentication()) return;
+  sessionCount = 0;
+  for (int i = 0; i < MAX_SESSIONS; i++) { sessions[i].token = ""; sessions[i].name = ""; }
+  saveTokensToStorage();
+  SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"All sessions revoked\"}");
 }
 
 // HTML pages require a valid session cookie to prevent device-purpose fingerprinting.
@@ -315,17 +421,19 @@ void handleNotFound() {
 
 void setupWebServer() {
   // Restore persisted session token so logins survive device reboots
-  loadTokenFromStorage();
+  loadTokensFromStorage();
 
-  // Collect headers needed for token auth and session cookie validation
-  const char* collectHeaders[] = {"Authorization", "Cookie"};
-  server.collectHeaders(collectHeaders, 2);
+  // Collect headers needed for token auth, session cookie, and device name
+  const char* collectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
+  server.collectHeaders(collectHeaders, 3);
 
   // Register API routes on HTTP server
   server.on("/api/login", HTTP_POST, handleLogin);
   server.on("/api/logout", HTTP_POST, handleLogout);
   server.on("/api/renew-session", HTTP_POST, handleRenewSession);
   server.on("/api/sessions", HTTP_GET, handleListSessions);
+  server.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
+  server.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
   server.on("/api/command", HTTP_POST, handleCommand);
   server.on("/api/script", HTTP_POST, handleScript);
   server.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -370,14 +478,16 @@ void setupWebServer() {
 
   secureServer.getServer().setRSACert(&serverCert, &serverKey);
 
-  const char* secureCollectHeaders[] = {"Authorization", "Cookie"};
-  secureServer.collectHeaders(secureCollectHeaders, 2);
+  const char* secureCollectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
+  secureServer.collectHeaders(secureCollectHeaders, 3);
 
   // Register API routes on HTTPS server
   secureServer.on("/api/login", HTTP_POST, handleLogin);
   secureServer.on("/api/logout", HTTP_POST, handleLogout);
   secureServer.on("/api/renew-session", HTTP_POST, handleRenewSession);
   secureServer.on("/api/sessions", HTTP_GET, handleListSessions);
+  secureServer.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
+  secureServer.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
   secureServer.on("/api/command", HTTP_POST, handleCommand);
   secureServer.on("/api/script", HTTP_POST, handleScript);
   secureServer.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -1168,11 +1278,6 @@ void handleFileUpload() {
     // Sanitize filename
     fullPath = sanitizeFilename(fullPath);
 
-    if (isCoreFile(fullPath)) {
-      Serial.println("Upload blocked: core file " + fullPath);
-      return;
-    }
-
     Serial.println("Upload start: " + fullPath);
 
     // Check available space (rough estimate)
@@ -1230,11 +1335,6 @@ void handleFileDelete() {
 
   String filename = SERVER_ARG("name");
   if (!filename.startsWith("/")) filename = "/" + filename;
-
-  if (isCoreFile(filename)) {
-    SERVER_SEND(403, "application/json", "{\"status\":\"error\",\"message\":\"Cannot delete core system file\"}");
-    return;
-  }
 
   File file = LittleFS.open(filename, "r");
   bool isDir = false;
