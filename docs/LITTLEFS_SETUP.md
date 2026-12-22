@@ -21,7 +21,16 @@ For more information, see the following forum posts:
 - https://forum.arduino.cc/t/installing-esp8266-esp32-sketch-data-upload-tool/1248719
 
 ## Step 1: Upload the Filesystem
-`[⌘]` + `[Shift]` + `[P]`, then `"Upload LittleFS to Pico/ESP8266/ESP32"`.
+
+**Warning:** This replaces the whole filesystem. Scripts, quick actions, OS entries, the device name and login sessions saved on the device are lost. Download anything you want to keep from the Manage Files page first. Saved WiFi networks are stored in EEPROM and are not affected.
+
+Before uploading:
+
+- Select **Tools → Flash Size → 4MB (FS:2MB OTA:~1019KB)**, and use the same setting for the sketch upload.
+- Disconnect the Pro Micro from the NodeMCU. Its TX pin drives the RX line used for USB uploads.
+- Close the Serial Monitor, as it holds the port.
+
+Then press `[⌘]` + `[Shift]` + `[P]`, then `"Upload LittleFS to Pico/ESP8266/ESP32"`.
 
 ## Step 2: Verify LittleFS is Working
 
@@ -45,6 +54,16 @@ If you see this message, it means the LittleFS upload failed or the filesystem i
 
 *   **Solution:** Run **Tools → ESP8266 LittleFS Data Upload** again.
 *   **Check Flash Size:** Ensure you have selected the correct flash size for your board.
+
+### "No filesystem specified, check flash size menu"
+
+*   **Check Flash Size:** Select an option with a filesystem, such as **4MB (FS:2MB OTA:~1019KB)**.
+*   **Reload the board data:** If the flash size is already correct, run **Tools → Reload Board Data** and try again.
+
+### "Timed out waiting for packet header"
+
+*   **Solution:** Disconnect the Pro Micro from the NodeMCU, power the NodeMCU from its own USB port, and try again.
+*   **Still failing:** Hold **FLASH**, start the upload, press and release **RST** when `Connecting...` appears, then release **FLASH** once writing starts.
 
 ### "ESP8266 LittleFS Data Upload" option is missing
 

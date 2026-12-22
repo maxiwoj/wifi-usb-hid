@@ -7,6 +7,22 @@ void setupWebServer();
 void handleWebClients();
 bool checkAuthentication();
 
+// Auth Handlers
+void handleLogin();
+void handleLogout();
+void handleRenewSession();
+void handleListSessions();
+void handleRevokeSession();
+void handleRevokeAllSessions();
+
+// Device identity & name
+void handleIdentify();
+void handleGetDeviceName();
+void handleSetDeviceName();
+String getStoredDeviceName();
+int getDisplayTitleMode();
+String getDisplayTitle();
+
 // API Handlers
 void handleCommand();
 void handleScript();

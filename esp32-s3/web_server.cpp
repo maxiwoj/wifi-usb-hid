@@ -2,6 +2,8 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <FS.h>
+#include <esp_random.h>
+#include <Preferences.h>
 #include "wifi_manager.h"
 #include "display_manager.h"
 #include "hid_handler.h"
@@ -53,6 +55,14 @@ bool httpsEnabled = false;
       server.requestAuthentication(); \
     } \
   } while(0)
+#define SERVER_SEND_HEADER(name, value) \
+  do { \
+    if (httpsEnabled && secureServer.client()) { \
+      secureServer.sendHeader(name, value); \
+    } else { \
+      server.sendHeader(name, value); \
+    } \
+  } while(0)
 #else
 #define SERVER_SEND(code, type, content) server.send(code, type, content)
 #define SERVER_HAS_ARG(argname) server.hasArg(argname)
@@ -60,7 +70,260 @@ bool httpsEnabled = false;
 #define SERVER_STREAM_FILE(file, type) server.streamFile(file, type)
 #define SERVER_AUTHENTICATE(user, pass) server.authenticate(user, pass)
 #define SERVER_REQUEST_AUTH() server.requestAuthentication()
+#define SERVER_SEND_HEADER(name, value) server.sendHeader(name, value)
 #endif
+
+// Multi-session auth — up to MAX_SESSIONS concurrent sessions, persisted to Preferences
+#define MAX_SESSIONS 5
+
+struct SessionEntry {
+  String token;  // 32 hex chars
+  String name;   // human-readable device name from User-Agent
+};
+
+static SessionEntry sessions[MAX_SESSIONS];
+static int sessionCount = 0;
+
+static String generateToken() {
+  String token = "";
+  for (int i = 0; i < 16; i++) {
+    uint8_t b = (uint8_t)(esp_random() & 0xFF);
+    if (b < 0x10) token += "0";
+    token += String(b, HEX);
+  }
+  return token;
+}
+
+static void saveTokensToStorage() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putInt("s_count", sessionCount);
+  for (int i = 0; i < MAX_SESSIONS; i++) {
+    String tokKey = "s" + String(i) + "_tok";
+    String namKey = "s" + String(i) + "_nam";
+    if (i < sessionCount) {
+      prefs.putString(tokKey.c_str(), sessions[i].token);
+      prefs.putString(namKey.c_str(), sessions[i].name);
+    } else {
+      prefs.putString(tokKey.c_str(), "");
+      prefs.putString(namKey.c_str(), "");
+    }
+  }
+  prefs.remove("tok_active");
+  prefs.remove("tok_value");
+  prefs.end();
+}
+
+static void loadTokensFromStorage() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  // Migrate old single-session format
+  if (prefs.getBool("tok_active", false)) {
+    String oldToken = prefs.getString("tok_value", "");
+    prefs.end();
+    if (oldToken.length() > 0) {
+      sessions[0].token = oldToken;
+      sessions[0].name = "Unknown device";
+      sessionCount = 1;
+      saveTokensToStorage();
+    }
+    return;
+  }
+  sessionCount = min((int)prefs.getInt("s_count", 0), MAX_SESSIONS);
+  for (int i = 0; i < sessionCount; i++) {
+    String tokKey = "s" + String(i) + "_tok";
+    String namKey = "s" + String(i) + "_nam";
+    sessions[i].token = prefs.getString(tokKey.c_str(), "");
+    sessions[i].name = prefs.getString(namKey.c_str(), "Unknown device");
+    if (sessions[i].token.length() == 0) {
+      sessionCount = i;
+      break;
+    }
+  }
+  prefs.end();
+}
+
+String getStoredDeviceName() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  String name = prefs.getString("dev_name", MDNS_HOSTNAME);
+  prefs.end();
+  if (name.length() == 0) name = MDNS_HOSTNAME;
+  return name;
+}
+
+static void storeDeviceName(const String& name) {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putString("dev_name", name);
+  prefs.end();
+}
+
+static String humanizeDeviceName(const String& slug) {
+  String result = slug;
+  bool cap = true;
+  for (unsigned int i = 0; i < result.length(); i++) {
+    if (result[i] == '-') { result[i] = ' '; cap = true; }
+    else if (cap) { result[i] = toupper(result[i]); cap = false; }
+  }
+  return result;
+}
+
+int getDisplayTitleMode() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  int mode = prefs.getInt("title_mode", 0);
+  prefs.end();
+  return mode;
+}
+
+static void storeDisplayTitleMode(int mode) {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putInt("title_mode", mode);
+  prefs.end();
+}
+
+String getDisplayTitle() {
+  String name = getStoredDeviceName();
+  int mode = getDisplayTitleMode();
+  if (mode == 0) return "";
+  if (mode == 1) return name + " Control";
+  return humanizeDeviceName(name) + " Control";
+}
+
+static bool isValidHostname(const String& name) {
+  if (name.length() < 1 || name.length() > 63) return false;
+  if (name[0] == '-' || name[name.length() - 1] == '-') return false;
+  for (unsigned int i = 0; i < name.length(); i++) {
+    char c = name[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+  }
+  return true;
+}
+
+void handleIdentify() {
+  char chipId[9];
+  snprintf(chipId, sizeof(chipId), "%08x", (uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF));
+  String hostname = getStoredDeviceName();
+  SERVER_SEND(200, "application/json",
+    "{\"chipId\":\"" + String(chipId) + "\",\"hostname\":\"" + hostname + "\"}");
+}
+
+void handleGetDeviceName() {
+  if (!checkAuthentication()) return;
+  String name = getStoredDeviceName();
+  int mode = getDisplayTitleMode();
+  String title = getDisplayTitle();
+  if (title.length() == 0) title = "WiFi HID Control";
+  String json = "{\"name\":\"" + name + "\",\"title_mode\":" + String(mode) + ",\"display_title\":\"" + title + "\"}";
+  SERVER_SEND(200, "application/json", json);
+}
+
+void handleSetDeviceName() {
+  if (!checkAuthentication()) return;
+  if (!SERVER_HAS_ARG("name")) {
+    SERVER_SEND(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing name\"}");
+    return;
+  }
+  String name = SERVER_ARG("name");
+  name.toLowerCase();
+  if (!isValidHostname(name)) {
+    SERVER_SEND(400, "application/json",
+      "{\"status\":\"error\",\"message\":\"Invalid name. Use 1-63 lowercase letters, digits or hyphens; no leading/trailing hyphens.\"}");
+    return;
+  }
+  storeDeviceName(name);
+  if (SERVER_HAS_ARG("title_mode")) {
+    int mode = SERVER_ARG("title_mode").toInt();
+    if (mode >= 0 && mode <= 2) storeDisplayTitleMode(mode);
+  }
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Saved \\u2014 reboot to apply\"}");
+}
+
+// Login rate limiting — non-blocking exponential backoff (no delay() calls)
+static uint8_t loginFailCount = 0;
+static unsigned long loginLockedUntil = 0;
+
+static String getAuthorizationHeader() {
+#if ENABLE_HTTPS
+  if (httpsEnabled && secureServer.client()) return secureServer.header("Authorization");
+#endif
+  return server.header("Authorization");
+}
+
+static String getUserAgentHeader() {
+#if ENABLE_HTTPS
+  if (httpsEnabled && secureServer.client()) return secureServer.header("User-Agent");
+#endif
+  return server.header("User-Agent");
+}
+
+static String extractDeviceName(const String& ua) {
+  if (ua.indexOf("iPhone") >= 0) return "iPhone";
+  if (ua.indexOf("iPad") >= 0) return "iPad";
+  if (ua.indexOf("Android") >= 0) return "Android";
+  if (ua.indexOf("Windows") >= 0) return "Windows PC";
+  if (ua.indexOf("Macintosh") >= 0) return "Mac";
+  if (ua.indexOf("Linux") >= 0) return "Linux PC";
+  if (ua.length() > 0) return "Unknown device";
+  return "Device";
+}
+
+// Extract the "session" cookie value from the Cookie request header
+static String getSessionCookie() {
+#if ENABLE_HTTPS
+  String h = (httpsEnabled && secureServer.client()) ? secureServer.header("Cookie") : server.header("Cookie");
+#else
+  String h = server.header("Cookie");
+#endif
+  int idx = h.indexOf("session=");
+  if (idx == -1) return "";
+  idx += 8;
+  int end = h.indexOf(';', idx);
+  return (end == -1) ? h.substring(idx) : h.substring(idx, end);
+}
+
+static int findSessionIndex(const String& token) {
+  if (token.length() == 0) return -1;
+  for (int i = 0; i < sessionCount; i++) {
+    if (sessions[i].token == token) return i;
+  }
+  return -1;
+}
+
+static bool validateSessionToken(const String& token) {
+  return findSessionIndex(token) >= 0;
+}
+
+static void addSession(const String& token, const String& name) {
+  if (sessionCount < MAX_SESSIONS) {
+    sessions[sessionCount].token = token;
+    sessions[sessionCount].name = name;
+    sessionCount++;
+  } else {
+    for (int i = 0; i < MAX_SESSIONS - 1; i++) sessions[i] = sessions[i + 1];
+    sessions[MAX_SESSIONS - 1].token = token;
+    sessions[MAX_SESSIONS - 1].name = name;
+  }
+}
+
+static bool revokeSessionByToken(const String& token) {
+  int idx = findSessionIndex(token);
+  if (idx < 0) return false;
+  for (int i = idx; i < sessionCount - 1; i++) sessions[i] = sessions[i + 1];
+  sessions[sessionCount - 1].token = "";
+  sessions[sessionCount - 1].name = "";
+  sessionCount--;
+  return true;
+}
+
+static bool revokeSessionById(const String& partialId) {
+  for (int i = 0; i < sessionCount; i++) {
+    if (sessions[i].token.startsWith(partialId)) return revokeSessionByToken(sessions[i].token);
+  }
+  return false;
+}
 
 String getContentType(String filename) {
   if (filename.endsWith(".html")) return "text/html";
@@ -113,6 +376,19 @@ void serveStaticFile(String path, String contentType) {
 }
 
 bool checkAuthentication() {
+  // 1. Bearer token (JS fetch() calls via apiFetch())
+  String authHeader = getAuthorizationHeader();
+  if (authHeader.startsWith("Bearer ")) {
+    String token = authHeader.substring(7);
+    if (validateSessionToken(token)) return true;
+    SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid or expired token\"}");
+    return false;
+  }
+
+  // 2. Session cookie (set by the login endpoint, sent automatically by the browser)
+  if (validateSessionToken(getSessionCookie())) return true;
+
+  // 3. HTTP Basic Auth fallback for external scripts/tools (e.g. remote-type.py)
   if (!SERVER_AUTHENTICATE(WEB_AUTH_USER, WEB_AUTH_PASS)) {
     SERVER_REQUEST_AUTH();
     return false;
@@ -120,18 +396,154 @@ bool checkAuthentication() {
   return true;
 }
 
-// Try to serve the file directly
-void handleNotFound() {
+void handleLogin() {
+  if (millis() < loginLockedUntil) {
+    SERVER_SEND(429, "application/json", "{\"status\":\"error\",\"message\":\"Too many failed attempts, try again later\"}");
+    return;
+  }
+  if (SERVER_HAS_ARG("username") && SERVER_HAS_ARG("password")) {
+    if (SERVER_ARG("username") == WEB_AUTH_USER && SERVER_ARG("password") == WEB_AUTH_PASS) {
+      loginFailCount = 0;
+      loginLockedUntil = 0;
+      String token = generateToken();
+      String deviceName = extractDeviceName(getUserAgentHeader());
+      addSession(token, deviceName);
+      saveTokensToStorage();
+      SERVER_SEND_HEADER("Set-Cookie", "session=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+      SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"token\":\"" + token + "\"}");
+    } else {
+      loginFailCount++;
+      unsigned long lockMs = min(30000UL, 1000UL << min((uint8_t)5, loginFailCount));
+      loginLockedUntil = millis() + lockMs;
+      SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid credentials\"}");
+    }
+  } else {
+    SERVER_SEND(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing username or password\"}");
+  }
+}
+
+void handleLogout() {
   if (!checkAuthentication()) return;
-  
+  String token = "";
+  String authHeader = getAuthorizationHeader();
+  if (authHeader.startsWith("Bearer ")) {
+    token = authHeader.substring(7);
+  } else {
+    token = getSessionCookie();
+  }
+  if (token.length() > 0) revokeSessionByToken(token);
+  saveTokensToStorage();
+  SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Logged out\"}");
+}
+
+// Re-issues the session cookie for a valid Bearer token.
+// Called by auth.js when it detects the cookie was lost (e.g. browser restart).
+void handleRenewSession() {
+  String authHeader = getAuthorizationHeader();
+  if (!authHeader.startsWith("Bearer ")) {
+    SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Bearer token required\"}");
+    return;
+  }
+  String token = authHeader.substring(7);
+  if (!validateSessionToken(token)) {
+    SERVER_SEND(401, "application/json", "{\"status\":\"error\",\"message\":\"Invalid token\"}");
+    return;
+  }
+  SERVER_SEND_HEADER("Set-Cookie", "session=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\"}");
+}
+
+void handleListSessions() {
+  if (!checkAuthentication()) return;
+  String currentToken = "";
+  String authHeader = getAuthorizationHeader();
+  if (authHeader.startsWith("Bearer ")) {
+    currentToken = authHeader.substring(7);
+  } else {
+    currentToken = getSessionCookie();
+  }
+  String json = "{\"count\":" + String(sessionCount) + ",\"sessions\":[";
+  for (int i = 0; i < sessionCount; i++) {
+    if (i > 0) json += ",";
+    json += "{\"id\":\"" + sessions[i].token.substring(0, 8) + "\",";
+    json += "\"name\":\"" + escapeJson(sessions[i].name) + "\",";
+    json += "\"current\":" + String(sessions[i].token == currentToken ? "true" : "false") + "}";
+  }
+  json += "]}";
+  SERVER_SEND(200, "application/json", json);
+}
+
+void handleRevokeSession() {
+  if (!checkAuthentication()) return;
+  if (!SERVER_HAS_ARG("id")) {
+    SERVER_SEND(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing id\"}");
+    return;
+  }
+  if (revokeSessionById(SERVER_ARG("id"))) {
+    saveTokensToStorage();
+    SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Session revoked\"}");
+  } else {
+    SERVER_SEND(404, "application/json", "{\"status\":\"error\",\"message\":\"Session not found\"}");
+  }
+}
+
+void handleRevokeAllSessions() {
+  if (!checkAuthentication()) return;
+  sessionCount = 0;
+  for (int i = 0; i < MAX_SESSIONS; i++) { sessions[i].token = ""; sessions[i].name = ""; }
+  saveTokensToStorage();
+  SERVER_SEND_HEADER("Set-Cookie", "session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"All sessions revoked\"}");
+}
+
+// HTML pages require a valid session cookie to prevent device-purpose fingerprinting.
+// Non-HTML assets (auth.js, style.css, favicon) are served freely — they are needed
+// by the login gate itself and reveal nothing about the device's functionality.
+void handleNotFound() {
   String path = server.uri();
+#if ENABLE_HTTPS
+  if (httpsEnabled && secureServer.client()) {
+    path = secureServer.uri();
+  }
+#endif
+
+  if (path == "/" || path.endsWith(".html")) {
+    if (!validateSessionToken(getSessionCookie())) {
+      // Serve a minimal login gate — just enough to load auth.js which shows the form
+      SERVER_SEND(200, "text/html",
+        "<!DOCTYPE html><html><head>"
+        "<meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<link rel='icon' type='image/png' href='/favicon.png'>"
+        "<script src='/auth.js'></script>"
+        "</head><body></body></html>");
+      return;
+    }
+  }
+
   if (handleStaticFile(path)) return;
-  
   SERVER_SEND(404, "text/plain", "File not found: " + path);
 }
 
 void setupWebServer() {
+  // Restore persisted sessions so logins survive device reboots
+  loadTokensFromStorage();
+
+  // Collect headers needed for token auth, session cookie, and device name
+  const char* collectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
+  server.collectHeaders(collectHeaders, 3);
+
   // Register API routes on HTTP server
+  server.on("/api/identify", HTTP_GET, handleIdentify);
+  server.on("/api/login", HTTP_POST, handleLogin);
+  server.on("/api/logout", HTTP_POST, handleLogout);
+  server.on("/api/renew-session", HTTP_POST, handleRenewSession);
+  server.on("/api/sessions", HTTP_GET, handleListSessions);
+  server.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
+  server.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
+  server.on("/api/device-name", HTTP_GET, handleGetDeviceName);
+  server.on("/api/device-name", HTTP_POST, handleSetDeviceName);
   server.on("/api/command", HTTP_POST, handleCommand);
   server.on("/api/script", HTTP_POST, handleScript);
   server.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -160,7 +572,7 @@ void setupWebServer() {
   server.on("/api/files/download", HTTP_GET, handleFileDownload);
   server.on("/api/files/create_dir", HTTP_POST, handleCreateDir);
 
-  // Catch-all for static files
+  // Catch-all: HTML pages are cookie-gated; non-HTML assets served freely
   server.onNotFound(handleNotFound);
 
   server.begin();
@@ -174,7 +586,19 @@ void setupWebServer() {
   static BearSSL::PrivateKey serverKey(server_key, server_key_len);
   secureServer.getServer().setRSACert(&serverCert, &serverKey);
 
+  const char* secureCollectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
+  secureServer.collectHeaders(secureCollectHeaders, 3);
+
   // Register API routes on HTTPS server
+  secureServer.on("/api/identify", HTTP_GET, handleIdentify);
+  secureServer.on("/api/login", HTTP_POST, handleLogin);
+  secureServer.on("/api/logout", HTTP_POST, handleLogout);
+  secureServer.on("/api/renew-session", HTTP_POST, handleRenewSession);
+  secureServer.on("/api/sessions", HTTP_GET, handleListSessions);
+  secureServer.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
+  secureServer.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
+  secureServer.on("/api/device-name", HTTP_GET, handleGetDeviceName);
+  secureServer.on("/api/device-name", HTTP_POST, handleSetDeviceName);
   secureServer.on("/api/command", HTTP_POST, handleCommand);
   secureServer.on("/api/script", HTTP_POST, handleScript);
   secureServer.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -306,7 +730,8 @@ void handleStatus() {
   json += "\"wifi_mode\":\"" + String(isAPMode ? "AP" : "Station") + "\",";
   json += "\"ssid\":\"" + (isAPMode ? String(AP_SSID) : currentSSID) + "\",";
   json += "\"ip\":\"" + (isAPMode ? "192.168.4.1" : WiFi.localIP().toString()) + "\",";
-  json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");
+  json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"hostname\":\"" + getStoredDeviceName() + ".local\"";
   json += "}";
   SERVER_SEND(200, "application/json", json);
 }
@@ -994,7 +1419,7 @@ void handleFileUpload() {
 
     // Sanitize filename and ensure it starts with /
     fullPath = sanitizeFilename(fullPath);
-    
+
     Serial.println("Upload start: " + fullPath);
 
     // Check available space (rough estimate)

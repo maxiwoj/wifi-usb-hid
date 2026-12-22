@@ -4,6 +4,7 @@
 #include <EEPROM.h>
 #include "config.h"
 #include "eeprom_helpers.h"
+#include "web_server.h"
 #include <vector>
 
 std::vector<WiFiNetwork> knownNetworks;
@@ -18,7 +19,8 @@ bool setupMDNS() {
     mdnsStarted = false;
   }
 
-  if (!MDNS.begin(MDNS_HOSTNAME)) {
+  String mdnsName = getStoredDeviceName();
+  if (!MDNS.begin(mdnsName.c_str())) {
     Serial.println("Failed to start mDNS responder");
     return false;
   }
@@ -29,7 +31,7 @@ bool setupMDNS() {
 #endif
 
   mdnsStarted = true;
-  Serial.println("mDNS responder started: http://" + String(MDNS_HOSTNAME) + ".local");
+  Serial.println("mDNS responder started: http://" + mdnsName + ".local");
   return true;
 }
 

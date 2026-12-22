@@ -63,7 +63,7 @@
     .btn-success { background: #10b981; color: white; }
     .btn-info { background: #3b82f6; color: white; }
 
-    input {
+    input:not([type="radio"]) {
       width: 100%;
       padding: 12px;
       border: 2px solid #e5e7eb;
@@ -122,6 +122,7 @@
     }
   </style>
   <link rel="icon" type="image/png" href="/favicon.png">
+  <script src="auth.js"></script>
 </head>
 <body>
   <div class="container">
@@ -152,13 +153,42 @@
 
       <div id="statusMessage" class="status-message"></div>
     </div>
+
+    <div class="card">
+      <h2>Device Name</h2>
+      <p style="color:#6b7280;font-size:14px;margin-bottom:16px;">mDNS hostname used to reach this device (e.g. <strong>wifi-hid-desk</strong>.local). Changes take effect after reboot.</p>
+      <div style="margin-bottom:14px;">
+        <strong>Current:</strong> <span id="currentHostname">Loading...</span>.local
+      </div>
+      <input type="text" id="newHostname" placeholder="e.g. wifi-hid-desk" style="margin-bottom:16px;" oninput="updateTitlePreview()">
+      <div style="margin-bottom:14px;">
+        <label style="display:block;font-weight:600;margin-bottom:8px;font-size:14px;">Display title on device screen</label>
+        <label style="display:block;margin-bottom:8px;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="0" id="titleMode0" style="margin-right:5px;">Generic &mdash; <em>WiFi USB HID Control</em>
+        </label>
+        <label style="display:block;margin-bottom:8px;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="1" id="titleMode1" style="margin-right:5px;">mDNS slug &mdash; <em id="titleOpt1Label">wifi-hid-desk Control</em>
+        </label>
+        <label style="display:block;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="2" id="titleMode2" style="margin-right:5px;">Human-readable &mdash; <em id="titleOpt2Label">Wifi Hid Desk Control</em>
+        </label>
+      </div>
+      <button class="btn btn-success" onclick="saveHostname()">Save</button>
+      <div id="hostnameStatus" style="display:none;padding:10px;border-radius:8px;margin-top:10px;font-size:14px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>Sessions</h2>
+      <div id="sessionList" style="margin-bottom:16px;"></div>
+      <button class="btn btn-primary" onclick="signOutAllDevices()" style="background:linear-gradient(135deg,#f87171,#dc2626);">Sign out all devices</button>
+    </div>
   </div>
 
   <script>
     let selectedSSID = '';
 
     function loadWiFiInfo() {
-      fetch('/api/wifi')
+      apiFetch('/api/wifi')
         .then(response => response.json())
         .then(data => {
           document.getElementById('currentSSID').textContent = data.ssid || 'None';
@@ -204,7 +234,7 @@
       const networkList = document.getElementById('networkList');
       networkList.innerHTML = '<p>Scanning...</p>';
 
-      fetch('/api/scan')
+      apiFetch('/api/scan')
         .then(response => response.json())
         .then(networks => {
           if (networks.length === 0) {
@@ -249,7 +279,7 @@
         return;
       }
 
-      fetch('/api/wifi', {
+      apiFetch('/api/wifi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(password)
@@ -271,7 +301,7 @@
     function deleteWiFi(ssid) {
       if (!confirm('Delete saved network: ' + ssid + '?')) return;
       
-      fetch('/api/wifi/delete', {
+      apiFetch('/api/wifi/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'ssid=' + encodeURIComponent(ssid)
@@ -289,7 +319,7 @@
     function restartDevice() {
       if (!confirm('Restart device to connect to saved networks?')) return;
       
-      fetch('/api/command', {
+      apiFetch('/api/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'cmd=RESTART'
@@ -310,8 +340,99 @@
       }, 5000);
     }
 
+    function humanize(slug) {
+      return slug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function updateTitlePreview() {
+      var name = document.getElementById('newHostname').value.trim() || 'wifi-hid-desk';
+      document.getElementById('titleOpt1Label').textContent = name + ' Control';
+      document.getElementById('titleOpt2Label').textContent = humanize(name) + ' Control';
+    }
+
+    function loadDeviceName() {
+      apiFetch('/api/device-name')
+        .then(r => r.json())
+        .then(data => {
+          document.getElementById('currentHostname').textContent = data.name;
+          document.getElementById('newHostname').value = data.name;
+          var mode = data.title_mode != null ? data.title_mode : 0;
+          var radio = document.getElementById('titleMode' + mode);
+          if (radio) radio.checked = true;
+          updateTitlePreview();
+        })
+        .catch(() => {
+          document.getElementById('currentHostname').textContent = '(unknown)';
+        });
+    }
+
+    function saveHostname() {
+      const name = document.getElementById('newHostname').value.trim();
+      const st = document.getElementById('hostnameStatus');
+      var titleModeEl = document.querySelector('input[name="titleMode"]:checked');
+      var titleMode = titleModeEl ? titleModeEl.value : '0';
+      apiFetch('/api/device-name', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: 'name=' + encodeURIComponent(name) + '&title_mode=' + titleMode
+      })
+      .then(r => r.json())
+      .then(data => {
+        st.textContent = data.message || (data.status === 'ok' ? 'Saved — reboot to apply' : 'Error');
+        st.style.background = data.status === 'ok' ? '#d1fae5' : '#fee2e2';
+        st.style.color = data.status === 'ok' ? '#065f46' : '#991b1b';
+        st.style.display = 'block';
+        if (data.status === 'ok') document.getElementById('currentHostname').textContent = name;
+      })
+      .catch(() => {
+        st.textContent = 'Error saving name';
+        st.style.background = '#fee2e2';
+        st.style.color = '#991b1b';
+        st.style.display = 'block';
+      });
+    }
+
+    function loadSessions() {
+      apiFetch('/api/sessions')
+        .then(r => r.json())
+        .then(data => {
+          const list = document.getElementById('sessionList');
+          if (!data.sessions || data.sessions.length === 0) {
+            list.innerHTML = '<p style="color:#6b7280;font-style:italic;">No active sessions.</p>';
+            return;
+          }
+          list.innerHTML = data.sessions.map(s =>
+            '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e5e7eb;">' +
+              '<div>' +
+                '<span style="font-weight:600;">' + s.name + '</span>' +
+                (s.current ? ' <span style="font-size:12px;background:#dbeafe;color:#1d4ed8;border-radius:4px;padding:2px 6px;">current</span>' : '') +
+              '</div>' +
+              (!s.current ? '<button onclick="revokeSession(\'' + s.id + '\')" style="background:none;border:1px solid #fca5a5;color:#dc2626;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px;">Revoke</button>' : '') +
+            '</div>'
+          ).join('');
+        })
+        .catch(() => {
+          document.getElementById('sessionList').innerHTML = '<p style="color:#6b7280;">Unable to load sessions.</p>';
+        });
+    }
+
+    function revokeSession(id) {
+      apiFetch('/api/sessions/revoke', { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'id=' + id })
+        .then(() => loadSessions())
+        .catch(() => alert('Failed to revoke session'));
+    }
+
+    function signOutAllDevices() {
+      if (!confirm('Sign out all devices?')) return;
+      apiFetch('/api/sessions/revoke-all', { method: 'POST' })
+        .then(() => { window.authLogout(); })
+        .catch(() => { window.authLogout(); });
+    }
+
     // Load current network on page load
     loadWiFiInfo();
+    loadDeviceName();
+    loadSessions();
   </script>
 </body>
 </html>

@@ -3,6 +3,7 @@
 #include <TFT_eSPI.h>
 #include "config.h"
 #include "littlefs_manager.h"
+#include "web_server.h"
 
 // TFT_eSPI display instance
 TFT_eSPI display = TFT_eSPI();
@@ -185,10 +186,11 @@ void updateDisplayStatus() {
   int lineHeight = 10;
   int maxChars = 25; // Approx chars for 160px width with 6px font
 
-  // Line 1: Title
+  // Line 1: Title (or configured device title)
   display.setCursor(2, y);
   display.setTextColor(COLOR_YELLOW);
-  display.println("WiFi USB HID Control");
+  String devTitle = getDisplayTitle();
+  display.println(devTitle.length() > 0 ? devTitle : "WiFi USB HID Control");
   y += lineHeight + 2;
 
   // Separator line
