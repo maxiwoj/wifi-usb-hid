@@ -49,7 +49,9 @@ Download and install the latest Arduino IDE from [arduino.cc](https://www.arduin
    https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
    ```
 4. Go to **Tools > Board > Boards Manager**
-5. Search for "esp32" and install **ESP32 by Espressif Systems** (tested with version 3.3.6)
+5. Search for "esp32", find **ESP32 by Espressif Systems**, select version **3.3.6** in the version dropdown and install it
+
+Do not install or update to 4.0.0: it makes the sketch too big for the partition scheme used here (see [Sketch Too Big](#sketch-too-big)).
 
 ### Step 3: Install the Display Library (TFT_eSPI)
 
@@ -57,18 +59,18 @@ Download and install the latest Arduino IDE from [arduino.cc](https://www.arduin
 
 `TFT_eSPI` has to be configured for the display and pins of the T-Dongle-S3. Use **one** of the options below. The library goes into the `libraries` folder of your Arduino sketchbook, e.g. `Documents/Arduino/libraries/` (see **File > Preferences > Sketchbook location**).
 
-#### Option A: LILYGO's copy (recommended, already configured)
-1. Download the [LILYGO T-Dongle-S3 repository](https://github.com/Xinyuan-LilyGO/T-Dongle-S3) (**Code > Download ZIP**). Known working revision: [`6fecd40`](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/tree/6fecd40f85932b16801742b4344a41e76c60a06b/lib).
-2. Copy the `lib/TFT_eSPI` folder into your `libraries` folder, replacing any existing `TFT_eSPI`.
-3. Do not edit it. The other libraries in `lib` are not needed.
-
-#### Option B: Standard library
-1. Install **TFT_eSPI** (by Bodmer) via **Sketch > Include Library > Manage Libraries**.
-2. Nothing to edit: the library picks up [`User_Setup.h`](User_Setup.h) from the sketch folder.
+#### Option A: Standard library (recommended)
+1. Install **TFT_eSPI** (by Bodmer) via **Sketch > Include Library > Manage Libraries**. Tested with version 2.5.43.
+2. Nothing to copy or edit: the library picks up [`User_Setup.h`](User_Setup.h) from the sketch folder.
 
 If the display stays blank or the board keeps restarting (for example with an older ESP32 board support version), copy `User_Setup.h` to `libraries/TFT_eSPI/User_Setup.h`, replacing the existing file. Repeat this after every library update.
 
 Do not use the library's own `Setup209_LilyGo_T_Dongle_S3.h` with version 2.5.43. It lacks `USE_HSPI_PORT`, which makes the board crash when the display starts.
+
+#### Option B: LILYGO's copy (already configured)
+1. Download the [LILYGO T-Dongle-S3 repository](https://github.com/Xinyuan-LilyGO/T-Dongle-S3) (**Code > Download ZIP**). Known working revision: [`6fecd40`](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/tree/6fecd40f85932b16801742b4344a41e76c60a06b/lib).
+2. Copy the `lib/TFT_eSPI` folder into your `libraries` folder, replacing any existing `TFT_eSPI`.
+3. Do not edit it. The other libraries in `lib` are not needed.
 
 ### Step 4: Configure the Board
 
@@ -156,9 +158,12 @@ Project settings are located in the `config.h` file. You can adjust the followin
 - **Web Authentication**: Default login credentials for the web interface.
 - **SD Card Pins**: Configuration for the microSD card slot (pre-configured for T-Dongle-S3).
 
-Display pins and driver are **not** in `config.h`. They belong to the `TFT_eSPI` library (see [Step 3](#step-3-install-the-display-library-tft_espi)). For a board with a different pinout, use Option B and change the pins in `User_Setup.h`.
+Display pins and driver are **not** in `config.h`. They belong to the `TFT_eSPI` library (see [Step 3](#step-3-install-the-display-library-tft_espi)). For a board with a different pinout, use Option A and change the pins in `User_Setup.h`.
 
 ## Troubleshooting
+
+### Sketch Too Big
+If compiling fails with `text section exceeds available space in board`, check the installed ESP32 board support version in **Tools > Board > Boards Manager**. Version 4.0.0 produces a larger binary (102% of the available space, compared to 94% with 3.3.6). Install version **3.3.6**, then check the [board settings](#step-4-configure-the-board) again, as they may have been reset.
 
 ### Device Not Appearing in Arduino IDE
 - The device is likely in HID mode. Enter bootloader mode (see "Re-uploading Sketches" above)
