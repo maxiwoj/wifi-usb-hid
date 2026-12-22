@@ -62,7 +62,7 @@ See [WIRING.md](WIRING.md) for detailed wiring diagrams.
 
 ### Optional: Configure WiFi
 To connect to your home/office network:
-1. Click **WiFi Settings** in web interface
+1. Click **Settings** in web interface
 2. Click **Scan Networks**
 3. Select your network and enter password
 4. Click **Save & Connect**
