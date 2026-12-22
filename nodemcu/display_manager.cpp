@@ -4,6 +4,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include "config.h"
+#include "web_server.h"
 
 // OLED Display
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
@@ -137,8 +138,9 @@ void updateDisplayStatus() {
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
 
-  // Title
-  display.println("WiFi HID Control");
+  // Title (or device name when configured)
+  String devName = getStoredDeviceName();
+  display.println(devName != "wifi-hid" ? devName : "WiFi HID Control");
   display.println("----------------");
 
   // Mode and IP on same line - saves space

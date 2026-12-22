@@ -686,7 +686,8 @@ void handleStatus() {
   json += "\"wifi_mode\":\"" + String(isAPMode ? "AP" : "Station") + "\",";
   json += "\"ssid\":\"" + (isAPMode ? String(AP_SSID) : currentSSID) + "\",";
   json += "\"ip\":\"" + (isAPMode ? "192.168.4.1" : WiFi.localIP().toString()) + "\",";
-  json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");
+  json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"hostname\":\"" + getStoredDeviceName() + ".local\"";
   json += "}";
   SERVER_SEND(200, "application/json", json);
 }
