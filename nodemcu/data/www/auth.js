@@ -143,7 +143,11 @@
         if (typeof window.onAuthSuccess === 'function') {
           window.onAuthSuccess();
         } else {
-          window.location.reload();
+          // Brief pause so the browser commits the Set-Cookie from the login
+          // response before the reload GET fires. Without this, mobile Safari
+          // can send the reload request before the cookie jar is updated,
+          // causing the server to serve the unauthenticated gate page.
+          setTimeout(function () { window.location.reload(); }, 800);
         }
       })
       .catch(function (err) {
