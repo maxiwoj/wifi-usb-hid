@@ -15,6 +15,12 @@ void handleListSessions();
 void handleRevokeSession();
 void handleRevokeAllSessions();
 
+// Device identity & name
+void handleIdentify();
+void handleGetDeviceName();
+void handleSetDeviceName();
+String getStoredDeviceName();
+
 // API Handlers
 void handleCommand();
 void handleScript();

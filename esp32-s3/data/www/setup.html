@@ -155,6 +155,17 @@
     </div>
 
     <div class="card">
+      <h2>Device Name</h2>
+      <p style="color:#6b7280;font-size:14px;margin-bottom:16px;">mDNS hostname used to reach this device (e.g. <strong>wifi-hid-desk</strong>.local). Changes take effect after reboot.</p>
+      <div style="margin-bottom:14px;">
+        <strong>Current:</strong> <span id="currentHostname">Loading...</span>.local
+      </div>
+      <input type="text" id="newHostname" placeholder="e.g. wifi-hid-desk" style="margin-bottom:8px;">
+      <button class="btn btn-success" onclick="saveHostname()">Save name</button>
+      <div id="hostnameStatus" style="display:none;padding:10px;border-radius:8px;margin-top:10px;font-size:14px;"></div>
+    </div>
+
+    <div class="card">
       <h2>Sessions</h2>
       <div id="sessionList" style="margin-bottom:16px;"></div>
       <button class="btn btn-primary" onclick="signOutAllDevices()" style="background:linear-gradient(135deg,#f87171,#dc2626);">Sign out all devices</button>
@@ -317,6 +328,42 @@
       }, 5000);
     }
 
+    function loadDeviceName() {
+      apiFetch('/api/device-name')
+        .then(r => r.json())
+        .then(data => {
+          document.getElementById('currentHostname').textContent = data.name;
+          document.getElementById('newHostname').value = data.name;
+        })
+        .catch(() => {
+          document.getElementById('currentHostname').textContent = '(unknown)';
+        });
+    }
+
+    function saveHostname() {
+      const name = document.getElementById('newHostname').value.trim();
+      const st = document.getElementById('hostnameStatus');
+      apiFetch('/api/device-name', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: 'name=' + encodeURIComponent(name)
+      })
+      .then(r => r.json())
+      .then(data => {
+        st.textContent = data.message || (data.status === 'ok' ? 'Saved — reboot to apply' : 'Error');
+        st.style.background = data.status === 'ok' ? '#d1fae5' : '#fee2e2';
+        st.style.color = data.status === 'ok' ? '#065f46' : '#991b1b';
+        st.style.display = 'block';
+        if (data.status === 'ok') document.getElementById('currentHostname').textContent = name;
+      })
+      .catch(() => {
+        st.textContent = 'Error saving name';
+        st.style.background = '#fee2e2';
+        st.style.color = '#991b1b';
+        st.style.display = 'block';
+      });
+    }
+
     function loadSessions() {
       apiFetch('/api/sessions')
         .then(r => r.json())
@@ -356,6 +403,7 @@
 
     // Load current network on page load
     loadWiFiInfo();
+    loadDeviceName();
     loadSessions();
   </script>
 </body>

@@ -5,6 +5,9 @@
 (function () {
   'use strict';
 
+  // Default key; updated to 'wifiHidToken_<chipId>' once /api/identify responds.
+  // Keying by chip ID lets multiple devices with the same mDNS name share one
+  // browser origin (localStorage) without overwriting each other's sessions.
   var TOKEN_KEY = 'wifiHidToken';
 
   function getToken() {
@@ -153,33 +156,44 @@
       });
   };
 
-  // On every page load: show login if no token stored, or verify the token is still
-  // accepted by the server (the device may have rebooted and lost its session).
+  // On every page load: resolve device chip ID, then verify/renew the session token.
   document.addEventListener('DOMContentLoaded', function () {
-    var token = getToken();
-    if (!token) {
-      showLoginOverlay();
-      return;
-    }
-    fetch('/api/status', {
-      headers: {'Authorization': 'Bearer ' + token}
-    }).then(function (response) {
-      if (response.status === 401) {
-        clearToken();
-        showLoginOverlay();
-      } else if (response.ok && !document.body.firstElementChild) {
-        // Token is valid but we're on the login-gate page (empty body) —
-        // browser probably restarted and lost the session cookie.
-        // Re-establish the cookie then reload to get the real page.
-        return fetch('/api/renew-session', {
-          method: 'POST',
+    // Identify the device first so TOKEN_KEY is scoped to this chip ID.
+    // This lets multiple devices sharing an mDNS origin store independent tokens.
+    fetch('/api/identify')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && data.chipId) {
+          TOKEN_KEY = 'wifiHidToken_' + data.chipId;
+        }
+      })
+      .catch(function () {})
+      .then(function () {
+        var token = getToken();
+        if (!token) {
+          showLoginOverlay();
+          return;
+        }
+        return fetch('/api/status', {
           headers: {'Authorization': 'Bearer ' + token}
-        }).then(function () {
-          window.location.reload();
+        }).then(function (response) {
+          if (response.status === 401) {
+            clearToken();
+            showLoginOverlay();
+          } else if (response.ok && !document.body.firstElementChild) {
+            // Token is valid but we're on the login-gate page (empty body) —
+            // browser probably restarted and lost the session cookie.
+            // Re-establish the cookie then reload to get the real page.
+            return fetch('/api/renew-session', {
+              method: 'POST',
+              headers: {'Authorization': 'Bearer ' + token}
+            }).then(function () {
+              window.location.reload();
+            });
+          }
+        }).catch(function () {
+          // Network error — don't block the page; individual apiFetch calls will re-auth
         });
-      }
-    }).catch(function () {
-      // Network error — don't block the page; individual apiFetch calls will re-auth
-    });
+      });
   });
 })();

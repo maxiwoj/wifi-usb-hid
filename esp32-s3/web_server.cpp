@@ -143,6 +143,62 @@ static void loadTokensFromStorage() {
   prefs.end();
 }
 
+String getStoredDeviceName() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  String name = prefs.getString("dev_name", MDNS_HOSTNAME);
+  prefs.end();
+  if (name.length() == 0) name = MDNS_HOSTNAME;
+  return name;
+}
+
+static void storeDeviceName(const String& name) {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putString("dev_name", name);
+  prefs.end();
+}
+
+static bool isValidHostname(const String& name) {
+  if (name.length() < 1 || name.length() > 63) return false;
+  if (name[0] == '-' || name[name.length() - 1] == '-') return false;
+  for (unsigned int i = 0; i < name.length(); i++) {
+    char c = name[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+  }
+  return true;
+}
+
+void handleIdentify() {
+  char chipId[9];
+  snprintf(chipId, sizeof(chipId), "%08x", (uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF));
+  String hostname = getStoredDeviceName();
+  SERVER_SEND(200, "application/json",
+    "{\"chipId\":\"" + String(chipId) + "\",\"hostname\":\"" + hostname + "\"}");
+}
+
+void handleGetDeviceName() {
+  if (!checkAuthentication()) return;
+  SERVER_SEND(200, "application/json", "{\"name\":\"" + getStoredDeviceName() + "\"}");
+}
+
+void handleSetDeviceName() {
+  if (!checkAuthentication()) return;
+  if (!SERVER_HAS_ARG("name")) {
+    SERVER_SEND(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing name\"}");
+    return;
+  }
+  String name = SERVER_ARG("name");
+  name.toLowerCase();
+  if (!isValidHostname(name)) {
+    SERVER_SEND(400, "application/json",
+      "{\"status\":\"error\",\"message\":\"Invalid name. Use 1-63 lowercase letters, digits or hyphens; no leading/trailing hyphens.\"}");
+    return;
+  }
+  storeDeviceName(name);
+  SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Saved \\u2014 reboot to apply\"}");
+}
+
 // Login rate limiting — non-blocking exponential backoff (no delay() calls)
 static uint8_t loginFailCount = 0;
 static unsigned long loginLockedUntil = 0;
@@ -437,12 +493,15 @@ void setupWebServer() {
   server.collectHeaders(collectHeaders, 3);
 
   // Register API routes on HTTP server
+  server.on("/api/identify", HTTP_GET, handleIdentify);
   server.on("/api/login", HTTP_POST, handleLogin);
   server.on("/api/logout", HTTP_POST, handleLogout);
   server.on("/api/renew-session", HTTP_POST, handleRenewSession);
   server.on("/api/sessions", HTTP_GET, handleListSessions);
   server.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
   server.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
+  server.on("/api/device-name", HTTP_GET, handleGetDeviceName);
+  server.on("/api/device-name", HTTP_POST, handleSetDeviceName);
   server.on("/api/command", HTTP_POST, handleCommand);
   server.on("/api/script", HTTP_POST, handleScript);
   server.on("/api/jiggler", HTTP_GET, handleJiggler);
@@ -489,12 +548,15 @@ void setupWebServer() {
   secureServer.collectHeaders(secureCollectHeaders, 3);
 
   // Register API routes on HTTPS server
+  secureServer.on("/api/identify", HTTP_GET, handleIdentify);
   secureServer.on("/api/login", HTTP_POST, handleLogin);
   secureServer.on("/api/logout", HTTP_POST, handleLogout);
   secureServer.on("/api/renew-session", HTTP_POST, handleRenewSession);
   secureServer.on("/api/sessions", HTTP_GET, handleListSessions);
   secureServer.on("/api/sessions/revoke", HTTP_POST, handleRevokeSession);
   secureServer.on("/api/sessions/revoke-all", HTTP_POST, handleRevokeAllSessions);
+  secureServer.on("/api/device-name", HTTP_GET, handleGetDeviceName);
+  secureServer.on("/api/device-name", HTTP_POST, handleSetDeviceName);
   secureServer.on("/api/command", HTTP_POST, handleCommand);
   secureServer.on("/api/script", HTTP_POST, handleScript);
   secureServer.on("/api/jiggler", HTTP_GET, handleJiggler);
