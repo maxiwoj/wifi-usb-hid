@@ -35,39 +35,8 @@
 #define SCREEN_HEIGHT 160
 #define DISPLAY_ROTATION 1  // 0=0°, 1=90°, 2=180°, 3=270° (adjust for your orientation)
 
-// ST7735 Color definitions (RGB565 format)
-#define ST77XX_BLACK      0x0000
-#define ST77XX_WHITE      0xFFFF
-#define ST77XX_RED        0xF800
-#define ST77XX_GREEN      0x07E0
-#define ST77XX_BLUE       0x001F
-#define ST77XX_CYAN       0x07FF
-#define ST77XX_MAGENTA    0xF81F
-#define ST77XX_YELLOW     0xFFE0
-#define ST77XX_ORANGE     0xFD20
-
-// SPI pins for ST7735 display
-// NOTE: These may vary - check your board's documentation!
-// IMPORTANT: These defines are for reference or non-TFT_eSPI libraries. 
-// TFT_eSPI uses its own 'User_Setup.h' file in the library folder. 
-// You MUST ensure the library's User_Setup.h matches these pins!
-
-// ===== LILYGO T-Dongle-S3 pinout =====
- #define TFT_CS    4    // Chip select
- #define TFT_RST   1    // Reset pin
- #define TFT_DC    2    // Data/Command pin (also called RS)
- #define TFT_MOSI  3    // SPI MOSI
- #define TFT_SCLK  5    // SPI Clock
- #define TFT_BL    38   // Backlight pin
-
-// ===== Alternative pinout (other ESP32-S3 dongles) =====
-// Uncomment these and comment out the above if using a different board
-// #define TFT_CS    10   // Chip select
-// #define TFT_RST   14   // Reset pin
-// #define TFT_DC    13   // Data/Command pin
-// #define TFT_MOSI  11   // SPI MOSI
-// #define TFT_SCLK  12   // SPI Clock
-// #define TFT_BL    9    // Backlight pin
+// Display pins and driver are NOT configured here: they belong to the TFT_eSPI library.
+// See User_Setup.h and "Step 3" in README.md.
 
 // ===== SD Card Pins (SD_MMC) =====
 #define SD_MMC_D0   14

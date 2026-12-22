@@ -60,7 +60,7 @@ def resolve_device_address(provided_ip):
                 print("Error: IP address or mDNS hostname is required.", file=sys.stderr)
                 sys.exit(1)
 
-    # Shorthand expansion
+    # Shorthand expansion (only for numeric parts)
     parts = ip.split(".")
     if len(parts) < 4 and all(p.isdigit() for p in parts):
         current_ip = get_local_ip()
@@ -71,6 +71,14 @@ def resolve_device_address(provided_ip):
             print(f"Expanded IP to {ip} (using local IP {local_ip})")
         else:
             print(f"Expanded IP to {ip} (default fallback)")
+    elif not all(p.isdigit() for p in ip.split(".")):
+        # Hostname (e.g. wifi-hid.local) — resolve to IPv4 to avoid link-local IPv6 routing issues
+        resolved = resolve_mdns(ip)
+        if resolved:
+            print(f"Resolved {ip} to {resolved}")
+            ip = resolved
+        else:
+            print(f"Warning: could not resolve {ip}, using as-is", file=sys.stderr)
     return ip
 
 
