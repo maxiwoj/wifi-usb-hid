@@ -186,11 +186,11 @@ void updateDisplayStatus() {
   int lineHeight = 10;
   int maxChars = 25; // Approx chars for 160px width with 6px font
 
-  // Line 1: Title (or device name when configured)
+  // Line 1: Title (or configured device title)
   display.setCursor(2, y);
   display.setTextColor(COLOR_YELLOW);
-  String devName = getStoredDeviceName();
-  display.println(devName != "wifi-hid" ? devName : "WiFi USB HID Control");
+  String devTitle = getDisplayTitle();
+  display.println(devTitle.length() > 0 ? devTitle : "WiFi USB HID Control");
   y += lineHeight + 2;
 
   // Separator line

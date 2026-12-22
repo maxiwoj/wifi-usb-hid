@@ -160,8 +160,20 @@
       <div style="margin-bottom:14px;">
         <strong>Current:</strong> <span id="currentHostname">Loading...</span>.local
       </div>
-      <input type="text" id="newHostname" placeholder="e.g. wifi-hid-desk" style="margin-bottom:8px;">
-      <button class="btn btn-success" onclick="saveHostname()">Save name</button>
+      <input type="text" id="newHostname" placeholder="e.g. wifi-hid-desk" style="margin-bottom:16px;" oninput="updateTitlePreview()">
+      <div style="margin-bottom:14px;">
+        <label style="display:block;font-weight:600;margin-bottom:8px;font-size:14px;">Display title on device screen</label>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="0" id="titleMode0"> Generic &mdash; <em>WiFi HID Control</em>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="1" id="titleMode1"> mDNS slug &mdash; <em id="titleOpt1Label">wifi-hid-desk Control</em>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
+          <input type="radio" name="titleMode" value="2" id="titleMode2"> Human-readable &mdash; <em id="titleOpt2Label">Wifi Hid Desk Control</em>
+        </label>
+      </div>
+      <button class="btn btn-success" onclick="saveHostname()">Save</button>
       <div id="hostnameStatus" style="display:none;padding:10px;border-radius:8px;margin-top:10px;font-size:14px;"></div>
     </div>
 
@@ -328,12 +340,26 @@
       }, 5000);
     }
 
+    function humanize(slug) {
+      return slug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function updateTitlePreview() {
+      var name = document.getElementById('newHostname').value.trim() || 'wifi-hid-desk';
+      document.getElementById('titleOpt1Label').textContent = name + ' Control';
+      document.getElementById('titleOpt2Label').textContent = humanize(name) + ' Control';
+    }
+
     function loadDeviceName() {
       apiFetch('/api/device-name')
         .then(r => r.json())
         .then(data => {
           document.getElementById('currentHostname').textContent = data.name;
           document.getElementById('newHostname').value = data.name;
+          var mode = data.title_mode != null ? data.title_mode : 0;
+          var radio = document.getElementById('titleMode' + mode);
+          if (radio) radio.checked = true;
+          updateTitlePreview();
         })
         .catch(() => {
           document.getElementById('currentHostname').textContent = '(unknown)';
@@ -343,10 +369,12 @@
     function saveHostname() {
       const name = document.getElementById('newHostname').value.trim();
       const st = document.getElementById('hostnameStatus');
+      var titleModeEl = document.querySelector('input[name="titleMode"]:checked');
+      var titleMode = titleModeEl ? titleModeEl.value : '0';
       apiFetch('/api/device-name', {
         method: 'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: 'name=' + encodeURIComponent(name)
+        body: 'name=' + encodeURIComponent(name) + '&title_mode=' + titleMode
       })
       .then(r => r.json())
       .then(data => {

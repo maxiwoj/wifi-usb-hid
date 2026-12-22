@@ -138,9 +138,9 @@ void updateDisplayStatus() {
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
 
-  // Title (or device name when configured)
-  String devName = getStoredDeviceName();
-  display.println(devName != "wifi-hid" ? devName : "WiFi HID Control");
+  // Title (or configured device title)
+  String devTitle = getDisplayTitle();
+  display.println(devTitle.length() > 0 ? devTitle : "WiFi HID Control");
   display.println("----------------");
 
   // Mode and IP on same line - saves space

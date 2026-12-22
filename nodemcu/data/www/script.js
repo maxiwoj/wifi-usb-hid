@@ -323,15 +323,10 @@ let jigglerEnabled = false;
           document.getElementById('deviceIP').textContent = data.ip || 'Unknown';
           document.getElementById('wifiMode').textContent = data.wifi_mode || 'Unknown';
           document.getElementById('networkSSID').textContent = data.ssid || 'Unknown';
-          var hostname = data.hostname || '';
           var hostnameRow = document.getElementById('hostnameRow');
           if (hostnameRow) {
-            if (hostname && hostname !== 'wifi-hid.local') {
-              document.getElementById('deviceHostname').textContent = hostname;
-              hostnameRow.style.display = '';
-            } else {
-              hostnameRow.style.display = 'none';
-            }
+            document.getElementById('deviceHostname').textContent = data.hostname || 'wifi-hid.local';
+            hostnameRow.style.display = '';
           }
 
           // Update status badge

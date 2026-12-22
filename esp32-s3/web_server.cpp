@@ -159,6 +159,40 @@ static void storeDeviceName(const String& name) {
   prefs.end();
 }
 
+static String humanizeDeviceName(const String& slug) {
+  String result = slug;
+  bool cap = true;
+  for (unsigned int i = 0; i < result.length(); i++) {
+    if (result[i] == '-') { result[i] = ' '; cap = true; }
+    else if (cap) { result[i] = toupper(result[i]); cap = false; }
+  }
+  return result;
+}
+
+int getDisplayTitleMode() {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, true);
+  int mode = prefs.getInt("title_mode", 0);
+  prefs.end();
+  return mode;
+}
+
+static void storeDisplayTitleMode(int mode) {
+  Preferences prefs;
+  prefs.begin(PREFS_NAMESPACE, false);
+  prefs.putInt("title_mode", mode);
+  prefs.end();
+}
+
+String getDisplayTitle() {
+  String name = getStoredDeviceName();
+  if (name == MDNS_HOSTNAME) return "";
+  int mode = getDisplayTitleMode();
+  if (mode == 0) return "";
+  if (mode == 1) return name + " Control";
+  return humanizeDeviceName(name) + " Control";
+}
+
 static bool isValidHostname(const String& name) {
   if (name.length() < 1 || name.length() > 63) return false;
   if (name[0] == '-' || name[name.length() - 1] == '-') return false;
@@ -179,7 +213,12 @@ void handleIdentify() {
 
 void handleGetDeviceName() {
   if (!checkAuthentication()) return;
-  SERVER_SEND(200, "application/json", "{\"name\":\"" + getStoredDeviceName() + "\"}");
+  String name = getStoredDeviceName();
+  int mode = getDisplayTitleMode();
+  String title = getDisplayTitle();
+  if (title.length() == 0) title = "WiFi HID Control";
+  String json = "{\"name\":\"" + name + "\",\"title_mode\":" + String(mode) + ",\"display_title\":\"" + title + "\"}";
+  SERVER_SEND(200, "application/json", json);
 }
 
 void handleSetDeviceName() {
@@ -196,6 +235,10 @@ void handleSetDeviceName() {
     return;
   }
   storeDeviceName(name);
+  if (SERVER_HAS_ARG("title_mode")) {
+    int mode = SERVER_ARG("title_mode").toInt();
+    if (mode >= 0 && mode <= 2) storeDisplayTitleMode(mode);
+  }
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Saved \\u2014 reboot to apply\"}");
 }
 

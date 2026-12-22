@@ -20,6 +20,8 @@ void handleIdentify();
 void handleGetDeviceName();
 void handleSetDeviceName();
 String getStoredDeviceName();
+int getDisplayTitleMode();
+String getDisplayTitle();
 
 // API Handlers
 void handleCommand();

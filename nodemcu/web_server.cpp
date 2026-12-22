@@ -153,6 +153,39 @@ static void storeDeviceName(const String& name) {
   f.close();
 }
 
+static String humanizeDeviceName(const String& slug) {
+  String result = slug;
+  bool cap = true;
+  for (unsigned int i = 0; i < result.length(); i++) {
+    if (result[i] == '-') { result[i] = ' '; cap = true; }
+    else if (cap) { result[i] = toupper(result[i]); cap = false; }
+  }
+  return result;
+}
+
+int getDisplayTitleMode() {
+  if (littlefsAvailable && LittleFS.exists("/title_mode.txt")) {
+    File f = LittleFS.open("/title_mode.txt", "r");
+    if (f) { int m = f.parseInt(); f.close(); return constrain(m, 0, 2); }
+  }
+  return 0;
+}
+
+static void storeDisplayTitleMode(int mode) {
+  if (!littlefsAvailable) return;
+  File f = LittleFS.open("/title_mode.txt", "w");
+  if (f) { f.print(mode); f.close(); }
+}
+
+String getDisplayTitle() {
+  String name = getStoredDeviceName();
+  if (name == MDNS_HOSTNAME) return "";
+  int mode = getDisplayTitleMode();
+  if (mode == 0) return "";
+  if (mode == 1) return name + " Control";
+  return humanizeDeviceName(name) + " Control";
+}
+
 static bool isValidHostname(const String& name) {
   if (name.length() < 1 || name.length() > 63) return false;
   if (name[0] == '-' || name[name.length() - 1] == '-') return false;
@@ -173,7 +206,12 @@ void handleIdentify() {
 
 void handleGetDeviceName() {
   if (!checkAuthentication()) return;
-  SERVER_SEND(200, "application/json", "{\"name\":\"" + getStoredDeviceName() + "\"}");
+  String name = getStoredDeviceName();
+  int mode = getDisplayTitleMode();
+  String title = getDisplayTitle();
+  if (title.length() == 0) title = "WiFi HID Control";
+  String json = "{\"name\":\"" + name + "\",\"title_mode\":" + String(mode) + ",\"display_title\":\"" + title + "\"}";
+  SERVER_SEND(200, "application/json", json);
 }
 
 void handleSetDeviceName() {
@@ -190,6 +228,10 @@ void handleSetDeviceName() {
     return;
   }
   storeDeviceName(name);
+  if (SERVER_HAS_ARG("title_mode")) {
+    int mode = SERVER_ARG("title_mode").toInt();
+    if (mode >= 0 && mode <= 2) storeDisplayTitleMode(mode);
+  }
   SERVER_SEND(200, "application/json", "{\"status\":\"ok\",\"message\":\"Saved \\u2014 reboot to apply\"}");
 }
 
@@ -298,6 +340,7 @@ bool handleStaticFile(String path) {
   // Don't serve internal server files via HTTP
   if (path == "/session.dat") return false;
   if (path == "/device_name.txt") return false;
+  if (path == "/title_mode.txt") return false;
 
   String contentType = getContentType(path);
   
