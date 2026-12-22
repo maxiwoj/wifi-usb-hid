@@ -29,6 +29,13 @@ You can simply copy your `.txt` scripts to the root of the SD card.
 
 ## Software Setup
 
+Tested with:
+
+| Component | Version |
+|---|---|
+| ESP32 board support (by Espressif Systems) | 3.3.6 |
+| TFT_eSPI (LILYGO's copy and the standard library) | 2.5.43 |
+
 ### Step 1: Install Arduino IDE
 
 Download and install the latest Arduino IDE from [arduino.cc](https://www.arduino.cc/en/software).
@@ -42,32 +49,26 @@ Download and install the latest Arduino IDE from [arduino.cc](https://www.arduin
    https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
    ```
 4. Go to **Tools > Board > Boards Manager**
-5. Search for "esp32" and install **ESP32 by Espressif Systems** (version 2.0.14 or newer)
+5. Search for "esp32" and install **ESP32 by Espressif Systems** (tested with version 3.3.6)
 
-### Step 3: Install Required Libraries
+### Step 3: Install the Display Library (TFT_eSPI)
 
-Install these libraries via **Sketch > Include Library > Manage Libraries**:
+`TFT_eSPI` is the only library you need to install. Everything else (WiFi, WebServer, LittleFS, SD_MMC, USB HID, ...) is included with the ESP32 board support.
 
-#### Required Libraries:
-- **Adafruit GFX Library** (by Adafruit)
-- **Adafruit ST7735 and ST7789 Library** (by Adafruit) - *Used by some sub-tests*
+`TFT_eSPI` has to be configured for the display and pins of the T-Dongle-S3. Use **one** of the options below. The library goes into the `libraries` folder of your Arduino sketchbook, e.g. `Documents/Arduino/libraries/` (see **File > Preferences > Sketchbook location**).
 
-#### LilyGO T-Dongle-S3 Specific Libraries:
-For the best compatibility with the T-Dongle-S3, it is recommended to use the libraries provided by LilyGO:
-1. Download the libraries from the [LilyGO T-Dongle-S3 Repository](https://github.com/Xinyuan-LilyGO/T-Dongle-S3) (check the `lib` folder).
-2. Copy these libraries to your Arduino sketchbook `libraries` folder (e.g., `Documents/Arduino/libraries/`).
+#### Option A: LILYGO's copy (recommended, already configured)
+1. Download the [LILYGO T-Dongle-S3 repository](https://github.com/Xinyuan-LilyGO/T-Dongle-S3) (**Code > Download ZIP**). Known working revision: [`6fecd40`](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/tree/6fecd40f85932b16801742b4344a41e76c60a06b/lib).
+2. Copy the `lib/TFT_eSPI` folder into your `libraries` folder, replacing any existing `TFT_eSPI`.
+3. Do not edit it. The other libraries in `lib` are not needed.
 
-#### TFT_eSPI Configuration for T-Dongle-S3:
-If you use the standard `TFT_eSPI` library, you **must** configure the `User_Setup.h` file in the library folder:
-1. Locate `TFT_eSPI/User_Setup.h` in your Arduino libraries folder.
-2. Replace its content with the configuration provided in this project's `User_Setup.h`.
+#### Option B: Standard library
+1. Install **TFT_eSPI** (by Bodmer) via **Sketch > Include Library > Manage Libraries**.
+2. Nothing to edit: the library picks up [`User_Setup.h`](User_Setup.h) from the sketch folder.
 
-#### Built-in Libraries (included with ESP32 core):
-- WiFi
-- WebServer
-- Preferences
-- LittleFS
-- USB (for HID)
+If the display stays blank or the board keeps restarting (for example with an older ESP32 board support version), copy `User_Setup.h` to `libraries/TFT_eSPI/User_Setup.h`, replacing the existing file. Repeat this after every library update.
+
+Do not use the library's own `Setup209_LilyGo_T_Dongle_S3.h` with version 2.5.43. It lacks `USE_HSPI_PORT`, which makes the board crash when the display starts.
 
 ### Step 4: Configure the Board
 
@@ -81,23 +82,17 @@ If you use the standard `TFT_eSPI` library, you **must** configure the `User_Set
    - **USB Mode** (if visible): **Hardware CDC and JTAG**
 
 3. **Other Settings:**
-   - **PSRAM**: **OPI PSRAM** (your board has 8MB)
-   - **Flash Size**: 4MB or 8MB (match your board)
+   - **PSRAM**: **Disabled** (not needed)
+   - **Flash Size**: **4MB**
    - **Partition Scheme**: **Default 4MB with spiffs**
    - **CPU Frequency**: 240MHz
 
 4. Select the correct **Port**
 
-### Step 5: Configure Display Pins
+### Step 5: Upload Sketch and Web Files
 
-**IMPORTANT**: The default pin configuration in `config.h` may need adjustment for your specific board.
-
-Open `config.h` and verify/adjust these pins based on your board's documentation.
-
-### Step 6: Upload Sketch and LittleFS
-
-1. Upload the sketch: **Sketch > Upload**
-2. Upload web files to LittleFS (see detailed instructions below)
+1. Open `esp32-s3/esp32-s3.ino` and upload it: **Sketch > Upload**. If the board has no serial port, enter [bootloader mode](#re-uploading-sketches-bootloader-mode) first.
+2. Upload the web files (see below)
 
 ## Uploading Web Interface Files (LittleFS or SD Card)
 
@@ -154,15 +149,14 @@ This occurs when another process is using the serial port.
 
 ## Configuration
 
-All project settings are located in the `config.h` file. You can adjust the following parameters there:
+Project settings are located in the `config.h` file. You can adjust the following parameters there:
 
-- **Display Pins**: Verify and adjust the `TFT_*` pin definitions to match your specific hardware.
 - **Display Rotation**: Change `DISPLAY_ROTATION` if the screen orientation is incorrect.
 - **WiFi Credentials**: Default AP SSID and password.
 - **Web Authentication**: Default login credentials for the web interface.
 - **SD Card Pins**: Configuration for the microSD card slot (pre-configured for T-Dongle-S3).
 
-Always check `config.h` before compiling to ensure the settings match your hardware.
+Display pins and driver are **not** in `config.h`. They belong to the `TFT_eSPI` library (see [Step 3](#step-3-install-the-display-library-tft_espi)). For a board with a different pinout, use Option B and change the pins in `User_Setup.h`.
 
 ## Troubleshooting
 
@@ -171,9 +165,8 @@ Always check `config.h` before compiling to ensure the settings match your hardw
 - On T-Dongle-S3, the BOOT button is typically on the side or bottom of the board
 
 ### Display Issues
-- **Blank/garbled**: Check pins in `config.h`, try different `initR()` method in `display_manager.cpp`
+- **Blank/garbled, or the board keeps restarting**: `TFT_eSPI` is probably not configured for this board. Redo [Step 3](#step-3-install-the-display-library-tft_espi)
 - **Wrong orientation**: Adjust `DISPLAY_ROTATION` in `config.h`
-- **No backlight**: Verify `TFT_BL` pin
 
 ### USB HID Not Working
 - **Enable "USB CDC On Boot"** in Tools menu (most common issue)
