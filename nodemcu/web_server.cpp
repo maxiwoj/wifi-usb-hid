@@ -527,8 +527,8 @@ void setupWebServer() {
   loadTokensFromStorage();
 
   // Collect headers needed for token auth, session cookie, and device name
-  const char* collectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
-  server.collectHeaders(collectHeaders, 3);
+  // (the ESP8266 core always collects "Authorization")
+  server.collectHeaders("Cookie", "User-Agent");
 
   // Register API routes on HTTP server
   server.on("/api/identify", HTTP_GET, handleIdentify);
@@ -584,8 +584,7 @@ void setupWebServer() {
 
   secureServer.getServer().setRSACert(&serverCert, &serverKey);
 
-  const char* secureCollectHeaders[] = {"Authorization", "Cookie", "User-Agent"};
-  secureServer.collectHeaders(secureCollectHeaders, 3);
+  secureServer.collectHeaders("Cookie", "User-Agent");
 
   // Register API routes on HTTPS server
   secureServer.on("/api/identify", HTTP_GET, handleIdentify);
