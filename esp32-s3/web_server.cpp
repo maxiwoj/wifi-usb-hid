@@ -186,7 +186,6 @@ static void storeDisplayTitleMode(int mode) {
 
 String getDisplayTitle() {
   String name = getStoredDeviceName();
-  if (name == MDNS_HOSTNAME) return "";
   int mode = getDisplayTitleMode();
   if (mode == 0) return "";
   if (mode == 1) return name + " Control";

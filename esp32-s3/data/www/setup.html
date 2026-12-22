@@ -63,7 +63,7 @@
     .btn-success { background: #10b981; color: white; }
     .btn-info { background: #3b82f6; color: white; }
 
-    input {
+    input:not([type="radio"]) {
       width: 100%;
       padding: 12px;
       border: 2px solid #e5e7eb;
@@ -164,7 +164,7 @@
       <div style="margin-bottom:14px;">
         <label style="display:block;font-weight:600;margin-bottom:8px;font-size:14px;">Display title on device screen</label>
         <label style="display:block;margin-bottom:8px;font-size:14px;cursor:pointer;">
-          <input type="radio" name="titleMode" value="0" id="titleMode0" style="margin-right:5px;">Generic &mdash; <em>WiFi HID Control</em>
+          <input type="radio" name="titleMode" value="0" id="titleMode0" style="margin-right:5px;">Generic &mdash; <em>WiFi USB HID Control</em>
         </label>
         <label style="display:block;margin-bottom:8px;font-size:14px;cursor:pointer;">
           <input type="radio" name="titleMode" value="1" id="titleMode1" style="margin-right:5px;">mDNS slug &mdash; <em id="titleOpt1Label">wifi-hid-desk Control</em>
