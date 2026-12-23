@@ -3,73 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WiFi Setup - USB HID Control</title>
+  <title>Settings - WiFi USB HID</title>
+  <link rel="stylesheet" href="style.css">
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      min-height: 100vh;
-      padding: 20px;
-    }
-
-    .container {
-      max-width: 600px;
-      margin: 0 auto;
-    }
-
-    .card {
-      background: white;
-      border-radius: 15px;
-      padding: 30px;
-      margin-bottom: 20px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
-    }
-
-    h1 {
-      color: #667eea;
-      margin-bottom: 20px;
-    }
-
-    h2 {
+    .card h3 {
       color: #333;
       margin-bottom: 15px;
-      font-size: 18px;
+      font-size: 16px;
     }
 
-    .btn {
-      padding: 12px 24px;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: 600;
-      transition: all 0.3s;
+    .card .btn {
       margin: 5px 0;
       width: 100%;
     }
 
-    .btn:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 5px 15px rgba(0,0,0,0.2);
-    }
-
-    .btn-primary { background: #667eea; color: white; }
-    .btn-success { background: #10b981; color: white; }
-    .btn-info { background: #3b82f6; color: white; }
-
-    input:not([type="radio"]) {
+    input[type="password"] {
       width: 100%;
-      padding: 12px;
+      padding: 10px;
       border: 2px solid #e5e7eb;
       border-radius: 8px;
       font-size: 14px;
-      margin-bottom: 15px;
+      margin-bottom: 10px;
     }
 
     .network-list {
@@ -126,8 +80,18 @@
 </head>
 <body>
   <div class="container">
+    <div class="header">
+      <div>
+        <h1>Settings</h1>
+        <p style="color: #6b7280; margin-top: 5px;">Configure WiFi networks, device name and active sessions</p>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <button class="btn btn-info" onclick="location.href='/'">Back to Home</button>
+      </div>
+    </div>
+
     <div class="card">
-      <h1>WiFi Configuration</h1>
+      <h2>WiFi Configuration</h2>
 
       <div id="currentNetwork" class="current-network">
         <strong>Status:</strong> <span id="wifiStatus">Loading...</span><br>
@@ -135,7 +99,7 @@
       </div>
 
       <div id="savedNetworksContainer" style="margin-bottom: 20px;">
-        <h2>Saved Networks</h2>
+        <h3>Saved Networks</h3>
         <div id="savedNetworksList" class="network-list"></div>
       </div>
 
@@ -143,13 +107,12 @@
 
       <div id="networkList" class="network-list"></div>
 
-      <h2>Add/Update WiFi Network</h2>
+      <h3>Add/Update WiFi Network</h3>
       <input type="text" id="ssid" placeholder="Network SSID">
       <input type="password" id="password" placeholder="Password">
 
       <button class="btn btn-success" onclick="saveWiFi()">Save Network</button>
       <button class="btn btn-info" onclick="restartDevice()">Restart & Connect</button>
-      <button class="btn btn-primary" onclick="location.href='/'">Back to Control</button>
 
       <div id="statusMessage" class="status-message"></div>
     </div>
